@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: calling_agent
+    ports:
+      - '5432:5432'
+    volumes:
+      - calling_agent_postgres:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379'
+    volumes:
+      - calling_agent_redis:/data
+
+volumes:
+  calling_agent_postgres:
+  calling_agent_redis:

@@ -1,0 +1,126 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Queue } from 'bullmq';
+import { Repository } from 'typeorm';
+import { ContactsService } from '../contacts/contacts.service';
+import { Call, CallStatus } from '../calls/call.entity';
+import { Campaign, CampaignStatus } from './campaign.entity';
+import { CreateCampaignDto } from './dto/create-campaign.dto';
+import { EnrollContactsDto } from './dto/enroll-contacts.dto';
+import { CALL_DISPATCH_JOB, CALL_DISPATCH_QUEUE } from '../queue/constants';
+
+@Injectable()
+export class CampaignsService {
+  constructor(
+    @InjectRepository(Campaign)
+    private readonly campaigns: Repository<Campaign>,
+    @InjectRepository(Call)
+    private readonly calls: Repository<Call>,
+    private readonly contactsService: ContactsService,
+    @InjectQueue(CALL_DISPATCH_QUEUE)
+    private readonly dispatchQueue: Queue,
+  ) {}
+
+  create(dto: CreateCampaignDto): Promise<Campaign> {
+    return this.campaigns.save(this.campaigns.create(dto));
+  }
+
+  findAll(): Promise<Campaign[]> {
+    return this.campaigns.find({ order: { createdAt: 'DESC' } });
+  }
+
+  async findOne(id: string): Promise<Campaign> {
+    const campaign = await this.campaigns.findOne({ where: { id } });
+    if (!campaign) {
+      throw new NotFoundException(`Campaign ${id} not found`);
+    }
+    return campaign;
+  }
+
+  async stats(id: string) {
+    await this.findOne(id);
+    const rows: Array<{ status: CallStatus; count: string }> = await this.calls
+      .createQueryBuilder('call')
+      .select('call.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .where('call.campaign_id = :id', { id })
+      .groupBy('call.status')
+      .getRawMany();
+
+    return rows.reduce<Record<string, number>>((acc, row) => {
+      acc[row.status] = Number(row.count);
+      return acc;
+    }, {});
+  }
+
+  /**
+   * Creates one queued Call row per eligible contact. Contacts already
+   * enrolled in this campaign, or flagged doNotCall, are skipped.
+   */
+  async enrollContacts(campaignId: string, dto: EnrollContactsDto) {
+    const campaign = await this.findOne(campaignId);
+
+    if (!dto.all && (!dto.contactIds || dto.contactIds.length === 0)) {
+      throw new BadRequestException('Provide contactIds or set all: true');
+    }
+
+    const contacts = dto.all
+      ? await this.contactsService.findAll({ doNotCall: false })
+      : (await this.contactsService.findManyByIds(dto.contactIds ?? [])).filter(
+          (c) => !c.doNotCall,
+        );
+
+    const existing = await this.calls.find({
+      where: { campaignId: campaign.id },
+      select: ['contactId'],
+    });
+    const alreadyEnrolled = new Set(existing.map((c) => c.contactId));
+
+    const toEnroll = contacts.filter((c) => !alreadyEnrolled.has(c.id));
+
+    const rows = toEnroll.map((contact) =>
+      this.calls.create({
+        campaignId: campaign.id,
+        contactId: contact.id,
+        status: CallStatus.QUEUED,
+      }),
+    );
+
+    await this.calls.save(rows);
+
+    return { enrolled: rows.length, skipped: contacts.length - rows.length };
+  }
+
+  /**
+   * Flips the campaign to running and pushes every queued call onto the
+   * dispatch queue. Actual outbound-call concurrency is controlled by the
+   * BullMQ worker's concurrency setting (CALL_DISPATCH_CONCURRENCY env
+   * var), shared across all running campaigns — not per-campaign.
+   */
+  async start(campaignId: string) {
+    const campaign = await this.findOne(campaignId);
+    campaign.status = CampaignStatus.RUNNING;
+    await this.campaigns.save(campaign);
+
+    const queuedCalls = await this.calls.find({
+      where: { campaignId, status: CallStatus.QUEUED },
+    });
+
+    for (const call of queuedCalls) {
+      await this.dispatchQueue.add(
+        CALL_DISPATCH_JOB,
+        { callId: call.id },
+        { jobId: call.id, attempts: 3, backoff: { type: 'exponential', delay: 30_000 } },
+      );
+    }
+
+    return { campaign, queued: queuedCalls.length };
+  }
+
+  async pause(campaignId: string) {
+    const campaign = await this.findOne(campaignId);
+    campaign.status = CampaignStatus.PAUSED;
+    return this.campaigns.save(campaign);
+  }
+}

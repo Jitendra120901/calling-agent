@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { Call } from './call.entity';
+import { CallsController } from './calls.controller';
+import { CallsService } from './calls.service';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([Call])],
+  controllers: [CallsController],
+  providers: [CallsService],
+  exports: [CallsService],
+})
+export class CallsModule {}
