@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Campaigns — Specigo Voice</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2315c2d5'/%3E%3Cpath d='M8 7c0-.6.4-1 1-1h1.3c.5 0 .9.3 1 .8l.6 2.3c.1.4 0 .8-.3 1.1l-1 1c1 2 2.6 3.6 4.6 4.6l1-1c.3-.3.7-.4 1.1-.3l2.3.6c.5.1.8.5.8 1V17c0 .6-.4 1-1 1h-1C11.8 18 6 12.2 6 5V4c0-.6.4-1 1-1' fill='white'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<div class="topbar-accent"></div>
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none"><path d="M8 7c0-.6.4-1 1-1h1.3c.5 0 .9.3 1 .8l.6 2.3c.1.4 0 .8-.3 1.1l-1 1c1 2 2.6 3.6 4.6 4.6l1-1c.3-.3.7-.4 1.1-.3l2.3.6c.5.1.8.5.8 1V17c0 .6-.4 1-1 1h-1C11.8 18 6 12.2 6 5V4c0-.6.4-1 1-1" fill="white"/></svg></div>
+      <div><div class="name">Specigo Voice</div><div class="sub">Calling Agent</div></div>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="label">Dashboard</span></a>
+      <a href="/contacts.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span class="label">Contacts</span></a>
+      <a href="/campaigns.html" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 2v4M17 2v4M3 10h18"/></svg><span class="label">Campaigns</span></a>
+      <a href="/calls.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7c0-.6.4-1 1-1h1.3c.5 0 .9.3 1 .8l.6 2.3c.1.4 0 .8-.3 1.1l-1 1c1 2 2.6 3.6 4.6 4.6l1-1c.3-.3.7-.4 1.1-.3l2.3.6c.5.1.8.5.8 1V17c0 .6-.4 1-1 1h-1C11.8 18 6 12.2 6 5V4c0-.6.4-1 1-1"/></svg><span class="label">Calls</span></a>
+    </nav>
+    <div class="sidebar-footer"><span class="live-pill"><span class="live-dot"></span> System Online</span></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <h1>Campaigns</h1>
+      <div class="sub">Create a campaign, enroll contacts, then start dialing.</div>
+    </div>
+
+    <div id="errorBanner" class="error-banner"></div>
+
+    <div class="panel" style="animation-delay:.02s">
+      <div class="panel-head"><h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></span>New Campaign</h2></div>
+      <form id="campaignForm" class="inline-form">
+        <input id="campaignName" placeholder="Campaign name" required />
+        <input id="campaignAgentId" placeholder="Agent ID" required />
+        <input id="campaignPhoneNumberId" placeholder="agentPhoneNumberId (optional)" />
+        <input id="campaignFirstMessage" placeholder="First message template (optional)" />
+        <button type="submit">Create Campaign</button>
+      </form>
+      <div class="hint">Agent ID is prefilled from this app's ELEVENLABS_AGENT_ID default.</div>
+    </div>
+
+    <div class="panel" style="margin-top:18px; animation-delay:.08s">
+      <div class="panel-head"><h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 2v4M17 2v4M3 10h18"/></svg></span>All Campaigns</h2></div>
+      <table>
+        <thead><tr><th>Name</th><th>Agent</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="campaignsBody"></tbody>
+      </table>
+      <div id="campaignsEmpty" class="empty" style="display:none">No campaigns yet — create one above.</div>
+    </div>
+  </main>
+</div>
+
+<script src="/app.js"></script>
+<script>
+let expandedCampaignId = null;
+let campaignStatsCache = {};
+
+async function loadConfig() {
+  try {
+    const defaults = await api('/config');
+    document.getElementById('campaignAgentId').value = defaults.defaultAgentId || '';
+    document.getElementById('campaignPhoneNumberId').placeholder =
+      defaults.defaultAgentPhoneNumberId ? 'agentPhoneNumberId (defaults to env)' : 'agentPhoneNumberId (optional)';
+  } catch (err) {
+    showError('Failed to load config: ' + err.message);
+  }
+}
+
+function renderStatsChips(stats) {
+  const entries = Object.entries(stats || {});
+  if (!entries.length) return '<div class="muted">No calls enrolled yet.</div>';
+  return `<div class="stat-chip-row">${entries.map(([status, count]) => `<span class="stat-chip">${escapeHtml(status)}: ${count}</span>`).join('')}</div>`;
+}
+
+async function loadCampaigns() {
+  try {
+    const campaigns = await api('/campaigns');
+    const body = document.getElementById('campaignsBody');
+    const empty = document.getElementById('campaignsEmpty');
+    body.innerHTML = '';
+    empty.style.display = campaigns.length ? 'none' : 'block';
+    for (const c of campaigns) {
+      const row = document.createElement('tr');
+      row.className = 'clickable' + (c.id === expandedCampaignId ? ' selected' : '');
+      row.innerHTML = `
+        <td>${escapeHtml(c.name)}</td>
+        <td class="muted">${escapeHtml(c.agentId)}</td>
+        <td><span class="badge ${c.status}">${escapeHtml(c.status)}</span></td>
+        <td>
+          <div class="row-actions">
+            <button type="button" class="secondary" data-action="enroll" data-id="${c.id}">Enroll all</button>
+            <button type="button" data-action="start" data-id="${c.id}">Start</button>
+            <button type="button" class="secondary" data-action="pause" data-id="${c.id}">Pause</button>
+          </div>
+        </td>`;
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        toggleCampaignDetail(c.id);
+      });
+      body.appendChild(row);
+      if (c.id === expandedCampaignId) {
+        body.insertAdjacentHTML('beforeend', `<tr class="detail-row" id="detail-${c.id}">
+          <td colspan="4">
+            <div class="muted" style="margin-bottom:8px">Call status breakdown</div>
+            <div id="stats-${c.id}">Loading…</div>
+            <div style="margin-top:12px"><a href="/calls.html?campaignId=${c.id}"><button type="button" class="secondary">View calls for this campaign</button></a></div>
+          </td>
+        </tr>`);
+        loadCampaignStats(c.id);
+      }
+    }
+    body.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleCampaignAction(btn.dataset.action, btn.dataset.id);
+      });
+    });
+  } catch (err) {
+    showError('Failed to load campaigns: ' + err.message);
+  }
+}
+
+async function loadCampaignStats(id) {
+  try {
+    const detail = await api(`/campaigns/${id}`);
+    const el = document.getElementById(`stats-${id}`);
+    if (el) el.innerHTML = renderStatsChips(detail.stats);
+  } catch (err) {
+    // non-critical
+  }
+}
+
+function toggleCampaignDetail(id) {
+  expandedCampaignId = expandedCampaignId === id ? null : id;
+  loadCampaigns();
+}
+
+async function handleCampaignAction(action, id) {
+  try {
+    if (action === 'enroll') {
+      const result = await api(`/campaigns/${id}/contacts`, { method: 'POST', body: JSON.stringify({ all: true }) });
+      showSuccess(`Enrolled ${result.enrolled}, skipped ${result.skipped}.`);
+    } else if (action === 'start') {
+      await api(`/campaigns/${id}/start`, { method: 'POST' });
+      showSuccess('Campaign started — calls are dispatching.');
+    } else if (action === 'pause') {
+      await api(`/campaigns/${id}/pause`, { method: 'POST' });
+      showSuccess('Campaign paused.');
+    }
+    loadCampaigns();
+  } catch (err) {
+    showError(`Failed to ${action}: ` + err.message);
+  }
+}
+
+document.getElementById('campaignForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = document.getElementById('campaignName').value.trim();
+  const agentId = document.getElementById('campaignAgentId').value.trim();
+  const agentPhoneNumberId = document.getElementById('campaignPhoneNumberId').value.trim();
+  const firstMessageTemplate = document.getElementById('campaignFirstMessage').value.trim();
+  try {
+    await api('/campaigns', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        agentId,
+        agentPhoneNumberId: agentPhoneNumberId || undefined,
+        firstMessageTemplate: firstMessageTemplate || undefined,
+      }),
+    });
+    document.getElementById('campaignName').value = '';
+    document.getElementById('campaignPhoneNumberId').value = '';
+    document.getElementById('campaignFirstMessage').value = '';
+    showSuccess('Campaign created.');
+    loadCampaigns();
+  } catch (err) {
+    showError('Failed to create campaign: ' + err.message);
+  }
+});
+
+loadConfig();
+loadCampaigns();
+setInterval(loadCampaigns, 6000);
+</script>
+</body>
+</html>

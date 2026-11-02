@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AppController } from './app.controller';
 import { CallsModule } from './calls/calls.module';
 import { Call } from './calls/call.entity';
 import { CampaignsModule } from './campaigns/campaigns.module';
@@ -46,5 +47,6 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     QueueModule,
     WebhooksModule,
   ],
+  controllers: [AppController],
 })
 export class AppModule {}

@@ -31,7 +31,7 @@ export class CallsService {
   }
 
   findByConversationId(conversationId: string): Promise<Call | null> {
-    return this.calls.findOne({ where: { conversationId } });
+    return this.calls.findOne({ where: { conversationId }, relations: { contact: true, campaign: true } });
   }
 
   save(call: Call): Promise<Call> {

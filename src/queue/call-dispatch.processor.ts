@@ -6,6 +6,7 @@ import { Job } from 'bullmq';
 import { Repository } from 'typeorm';
 import { Call, CallStatus } from '../calls/call.entity';
 import { CampaignStatus } from '../campaigns/campaign.entity';
+import { CampaignsService } from '../campaigns/campaigns.service';
 import { ElevenLabsService } from '../elevenlabs/elevenlabs.service';
 import { CALL_DISPATCH_QUEUE } from './constants';
 
@@ -20,6 +21,7 @@ export class CallDispatchProcessor extends WorkerHost {
     private readonly calls: Repository<Call>,
     private readonly elevenLabs: ElevenLabsService,
     private readonly config: ConfigService,
+    private readonly campaigns: CampaignsService,
   ) {
     super();
   }
@@ -44,6 +46,7 @@ export class CallDispatchProcessor extends WorkerHost {
       call.status = CallStatus.SKIPPED;
       call.errorMessage = 'Contact is flagged do-not-call';
       await this.calls.save(call);
+      await this.campaigns.maybeCompleteCampaign(call.campaignId);
       return;
     }
 
@@ -58,6 +61,7 @@ export class CallDispatchProcessor extends WorkerHost {
       call.status = CallStatus.FAILED;
       call.errorMessage = 'No agentPhoneNumberId on campaign and no ELEVENLABS_AGENT_PHONE_NUMBER_ID default';
       await this.calls.save(call);
+      await this.campaigns.maybeCompleteCampaign(call.campaignId);
       return;
     }
 
@@ -65,24 +69,43 @@ export class CallDispatchProcessor extends WorkerHost {
       ? { name: call.contact.name ?? 'there' }
       : undefined;
 
-    const result = await this.elevenLabs.initiateOutboundCall({
-      toNumber: call.contact.phoneNumber,
-      agentId: call.campaign.agentId,
-      agentPhoneNumberId,
-      dynamicVariables,
-    });
+    try {
+      const result = await this.elevenLabs.initiateOutboundCall({
+        toNumber: call.contact.phoneNumber,
+        agentId: call.campaign.agentId,
+        agentPhoneNumberId,
+        dynamicVariables,
+      });
 
-    if (!result.success) {
-      call.status = CallStatus.FAILED;
-      call.errorMessage = result.message ?? 'Unknown error from ElevenLabs';
+      if (!result.success) {
+        call.status = CallStatus.FAILED;
+        call.errorMessage = result.message ?? 'Unknown error from ElevenLabs';
+        await this.calls.save(call);
+        await this.campaigns.maybeCompleteCampaign(call.campaignId);
+        return;
+      }
+
+      call.status = CallStatus.INITIATED;
+      call.conversationId = result.conversationId ?? null;
+      call.providerCallId = result.callSid ?? null;
+      call.startedAt = new Date();
       await this.calls.save(call);
-      return;
+    } catch (error) {
+      // initiateOutboundCall can throw on network/connection errors (as opposed
+      // to returning { success: false }). Without this, BullMQ retries the job
+      // but the call row stays stuck on DISPATCHING forever, even once BullMQ
+      // gives up — mark it FAILED once no retries are left.
+      const maxAttempts = job.opts.attempts ?? 1;
+      const isLastAttempt = job.attemptsMade + 1 >= maxAttempts;
+      call.errorMessage = error instanceof Error ? error.message : 'Unknown error dispatching call';
+      if (isLastAttempt) {
+        call.status = CallStatus.FAILED;
+      }
+      await this.calls.save(call);
+      if (isLastAttempt) {
+        await this.campaigns.maybeCompleteCampaign(call.campaignId);
+      }
+      throw error;
     }
-
-    call.status = CallStatus.INITIATED;
-    call.conversationId = result.conversationId ?? null;
-    call.providerCallId = result.callSid ?? null;
-    call.startedAt = new Date();
-    await this.calls.save(call);
   }
 }

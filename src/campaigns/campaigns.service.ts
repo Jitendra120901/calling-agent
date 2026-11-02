@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectQueue } from '@nestjs/bullmq';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { ContactsService } from '../contacts/contacts.service';
 import { Call, CallStatus } from '../calls/call.entity';
 import { Campaign, CampaignStatus } from './campaign.entity';
@@ -122,5 +122,34 @@ export class CampaignsService {
     const campaign = await this.findOne(campaignId);
     campaign.status = CampaignStatus.PAUSED;
     return this.campaigns.save(campaign);
+  }
+
+  /**
+   * Flips a running campaign to COMPLETED once every enrolled call has
+   * reached a terminal state. Call this after any call is saved with a
+   * terminal status. No-op for campaigns that are draft/paused/completed,
+   * or that have no calls enrolled yet.
+   */
+  async maybeCompleteCampaign(campaignId: string): Promise<void> {
+    const campaign = await this.campaigns.findOne({ where: { id: campaignId } });
+    if (!campaign || campaign.status !== CampaignStatus.RUNNING) {
+      return;
+    }
+
+    const inFlightStatuses = [
+      CallStatus.QUEUED,
+      CallStatus.DISPATCHING,
+      CallStatus.INITIATED,
+      CallStatus.IN_PROGRESS,
+    ];
+    const [totalCalls, inFlightCalls] = await Promise.all([
+      this.calls.count({ where: { campaignId } }),
+      this.calls.count({ where: { campaignId, status: In(inFlightStatuses) } }),
+    ]);
+
+    if (totalCalls > 0 && inFlightCalls === 0) {
+      campaign.status = CampaignStatus.COMPLETED;
+      await this.campaigns.save(campaign);
+    }
   }
 }

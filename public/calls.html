@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Calls — Specigo Voice</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2315c2d5'/%3E%3Cpath d='M8 7c0-.6.4-1 1-1h1.3c.5 0 .9.3 1 .8l.6 2.3c.1.4 0 .8-.3 1.1l-1 1c1 2 2.6 3.6 4.6 4.6l1-1c.3-.3.7-.4 1.1-.3l2.3.6c.5.1.8.5.8 1V17c0 .6-.4 1-1 1h-1C11.8 18 6 12.2 6 5V4c0-.6.4-1 1-1' fill='white'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<div class="topbar-accent"></div>
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none"><path d="M8 7c0-.6.4-1 1-1h1.3c.5 0 .9.3 1 .8l.6 2.3c.1.4 0 .8-.3 1.1l-1 1c1 2 2.6 3.6 4.6 4.6l1-1c.3-.3.7-.4 1.1-.3l2.3.6c.5.1.8.5.8 1V17c0 .6-.4 1-1 1h-1C11.8 18 6 12.2 6 5V4c0-.6.4-1 1-1" fill="white"/></svg></div>
+      <div><div class="name">Specigo Voice</div><div class="sub">Calling Agent</div></div>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="label">Dashboard</span></a>
+      <a href="/contacts.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span class="label">Contacts</span></a>
+      <a href="/campaigns.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 2v4M17 2v4M3 10h18"/></svg><span class="label">Campaigns</span></a>
+      <a href="/calls.html" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7c0-.6.4-1 1-1h1.3c.5 0 .9.3 1 .8l.6 2.3c.1.4 0 .8-.3 1.1l-1 1c1 2 2.6 3.6 4.6 4.6l1-1c.3-.3.7-.4 1.1-.3l2.3.6c.5.1.8.5.8 1V17c0 .6-.4 1-1 1h-1C11.8 18 6 12.2 6 5V4c0-.6.4-1 1-1"/></svg><span class="label">Calls</span></a>
+    </nav>
+    <div class="sidebar-footer"><span class="live-pill"><span class="live-dot"></span> System Online</span></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <h1>Call History</h1>
+      <div class="sub">Every dispatched call, its status, and the full AI conversation once it ends.</div>
+    </div>
+
+    <div id="errorBanner" class="error-banner"></div>
+
+    <div class="panel" style="animation-delay:.02s">
+      <div class="panel-head">
+        <h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7c0-.6.4-1 1-1h1.3c.5 0 .9.3 1 .8l.6 2.3c.1.4 0 .8-.3 1.1l-1 1c1 2 2.6 3.6 4.6 4.6l1-1c.3-.3.7-.4 1.1-.3l2.3.6c.5.1.8.5.8 1V17c0 .6-.4 1-1 1h-1C11.8 18 6 12.2 6 5V4c0-.6.4-1 1-1"/></svg></span>All Calls <span class="muted" id="callCount"></span></h2>
+        <div class="actions">
+          <select id="campaignFilter"><option value="">All campaigns</option></select>
+          <select id="statusFilter">
+            <option value="">All statuses</option>
+            <option value="queued">Queued</option>
+            <option value="dispatching">Dispatching</option>
+            <option value="initiated">Initiated</option>
+            <option value="in_progress">In progress</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="no_answer">No answer</option>
+            <option value="skipped">Skipped</option>
+          </select>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>Contact</th><th>Campaign</th><th>Status</th><th>Attempts</th><th>Detail</th></tr></thead>
+        <tbody id="callsBody"></tbody>
+      </table>
+      <div id="callsEmpty" class="empty">No calls yet.</div>
+    </div>
+  </main>
+</div>
+
+<script src="/app.js"></script>
+<script>
+let campaignsById = {};
+
+function getQueryCampaignId() {
+  return new URLSearchParams(window.location.search).get('campaignId') || '';
+}
+
+let pendingConversationId = new URLSearchParams(window.location.search).get('conversationId') || null;
+
+async function loadCampaignFilterOptions() {
+  try {
+    const campaigns = await api('/campaigns');
+    campaignsById = Object.fromEntries(campaigns.map((c) => [c.id, c.name]));
+    const select = document.getElementById('campaignFilter');
+    const preset = getQueryCampaignId();
+    for (const c of campaigns) {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = c.name;
+      if (c.id === preset) opt.selected = true;
+      select.appendChild(opt);
+    }
+  } catch (err) {
+    showError('Failed to load campaigns: ' + err.message);
+  }
+}
+
+async function loadCalls() {
+  try {
+    const campaignId = document.getElementById('campaignFilter').value;
+    const status = document.getElementById('statusFilter').value;
+    const params = new URLSearchParams();
+    if (campaignId) params.set('campaignId', campaignId);
+    if (status) params.set('status', status);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    const calls = await api(`/calls${query}`);
+
+    if (pendingConversationId) {
+      const match = calls.find((c) => c.conversationId === pendingConversationId);
+      pendingConversationId = null;
+      if (match) openCallModal(match);
+    }
+
+    document.getElementById('callCount').textContent = `(${calls.length})`;
+    const body = document.getElementById('callsBody');
+    const empty = document.getElementById('callsEmpty');
+    body.innerHTML = '';
+    empty.style.display = calls.length ? 'none' : 'block';
+    for (const call of calls) {
+      const row = document.createElement('tr');
+      const hasDetail = callHasDetail(call);
+      row.className = hasDetail ? 'clickable' : '';
+      row.innerHTML = `
+        <td>${escapeHtml(call.contact?.phoneNumber || call.contactId)}</td>
+        <td class="muted">${escapeHtml(campaignsById[call.campaignId] || '—')}</td>
+        <td><span class="badge ${call.status}">${escapeHtml(call.status)}</span></td>
+        <td>${call.attempts}</td>
+        <td class="muted">${hasDetail ? 'View ▸' : '—'}</td>`;
+      if (hasDetail) {
+        row.addEventListener('click', () => openCallModal(call));
+      }
+      body.appendChild(row);
+    }
+  } catch (err) {
+    showError('Failed to load calls: ' + err.message);
+  }
+}
+
+document.getElementById('campaignFilter').addEventListener('change', loadCalls);
+document.getElementById('statusFilter').addEventListener('change', loadCalls);
+
+(async function init() {
+  await loadCampaignFilterOptions();
+  await loadCalls();
+  setInterval(loadCalls, 5000);
+})();
+</script>
+</body>
+</html>
