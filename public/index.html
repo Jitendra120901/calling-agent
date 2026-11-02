@@ -68,7 +68,7 @@
           <div class="actions"><a href="/calls.html"><button type="button" class="secondary">View all</button></a></div>
         </div>
         <table>
-          <thead><tr><th>Contact</th><th>Status</th><th>Detail</th></tr></thead>
+          <thead><tr><th>Contact</th><th>Status</th><th>Outcome</th></tr></thead>
           <tbody id="recentCallsBody"></tbody>
         </table>
         <div id="recentCallsEmpty" class="empty">No calls yet.</div>
@@ -126,10 +126,11 @@ async function loadStatsAndRecent() {
       const row = document.createElement('tr');
       const hasDetail = callHasDetail(call);
       row.className = hasDetail ? 'clickable' : '';
+      const topic = getCallTopic(call);
       row.innerHTML = `
         <td>${escapeHtml(call.contact?.phoneNumber || call.contactId)}</td>
-        <td><span class="badge ${call.status}">${escapeHtml(call.status)}</span></td>
-        <td class="muted">${hasDetail ? 'View ▸' : '—'}</td>`;
+        <td><span class="badge ${call.status}">${escapeHtml(call.status)}</span>${sentimentBadgeHtml(call)}</td>
+        <td class="muted">${topic ? escapeHtml(topic) : hasDetail ? 'View ▸' : '—'}</td>`;
       if (hasDetail) {
         row.addEventListener('click', () => openCallModal(call));
       }

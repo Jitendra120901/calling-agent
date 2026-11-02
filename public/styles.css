@@ -211,6 +211,7 @@ tr.selected { background: var(--primary-light) !important; }
 .badge.dispatching, .badge.initiated, .badge.in_progress, .badge.paused { background: var(--warn-bg); color: var(--warn-text); }
 .badge.completed, .badge.running, .badge.granted { background: var(--ok-bg); color: var(--ok-text); }
 .badge.failed, .badge.no_answer, .badge.revoked { background: var(--danger-bg); color: var(--danger-text); }
+.badge + .badge { margin-left: 6px; }
 
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .row-actions button { padding: 6px 12px; font-size: 12.5px; }
@@ -341,6 +342,17 @@ tr.selected { background: var(--primary-light) !important; }
   margin: 4px 0 12px;
 }
 .transcript-heading svg { width: 14px; height: 14px; }
+.call-topic-tag {
+  display: inline-block;
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+  margin-bottom: 14px;
+}
+.stat-chip-highlight { background: var(--ok-bg); color: var(--ok-text); }
 .conversation-id-tag {
   margin-top: 18px;
   padding-top: 14px;

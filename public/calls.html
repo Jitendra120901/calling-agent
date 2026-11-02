@@ -56,7 +56,7 @@
         </div>
       </div>
       <table>
-        <thead><tr><th>Contact</th><th>Campaign</th><th>Status</th><th>Attempts</th><th>Detail</th></tr></thead>
+        <thead><tr><th>Contact</th><th>Campaign</th><th>Status</th><th>Outcome</th><th>Attempts</th></tr></thead>
         <tbody id="callsBody"></tbody>
       </table>
       <div id="callsEmpty" class="empty">No calls yet.</div>
@@ -117,12 +117,13 @@ async function loadCalls() {
       const row = document.createElement('tr');
       const hasDetail = callHasDetail(call);
       row.className = hasDetail ? 'clickable' : '';
+      const topic = getCallTopic(call);
       row.innerHTML = `
         <td>${escapeHtml(call.contact?.phoneNumber || call.contactId)}</td>
         <td class="muted">${escapeHtml(campaignsById[call.campaignId] || '—')}</td>
-        <td><span class="badge ${call.status}">${escapeHtml(call.status)}</span></td>
-        <td>${call.attempts}</td>
-        <td class="muted">${hasDetail ? 'View ▸' : '—'}</td>`;
+        <td><span class="badge ${call.status}">${escapeHtml(call.status)}</span>${sentimentBadgeHtml(call)}</td>
+        <td class="muted">${topic ? escapeHtml(topic) : hasDetail ? 'View ▸' : '—'}</td>
+        <td>${call.attempts}</td>`;
       if (hasDetail) {
         row.addEventListener('click', () => openCallModal(call));
       }

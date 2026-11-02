@@ -63,6 +63,48 @@ function callHasDetail(call) {
   return Boolean(call.summary || (Array.isArray(call.transcript) && call.transcript.length) || call.errorMessage);
 }
 
+function dataCollectionValue(call, key) {
+  const entry = call.analysis?.data_collection_results?.[key];
+  return entry && entry.value !== '' && entry.value != null ? entry.value : null;
+}
+
+function getSentiment(call) {
+  const label = call.analysis?.sentiment_analysis?.overall_label;
+  if (!label) return null;
+  const cls = label === 'positive' ? 'completed' : label === 'negative' ? 'failed' : 'queued';
+  return { label, cls };
+}
+
+function sentimentBadgeHtml(call) {
+  const sentiment = getSentiment(call);
+  return sentiment ? `<span class="badge ${sentiment.cls}">${escapeHtml(sentiment.label)}</span>` : '';
+}
+
+function getCallTopic(call) {
+  return dataCollectionValue(call, 'call_topic');
+}
+
+const DATA_FIELD_LABELS = {
+  customer_name: 'Name',
+  lab_name: 'Lab',
+  area: 'Area',
+  current_software: 'Current Software',
+  callback_phone: 'Callback Phone',
+  customer_email: 'Email',
+};
+
+function renderDataChips(call) {
+  const chips = Object.entries(DATA_FIELD_LABELS)
+    .map(([key, label]) => {
+      const value = dataCollectionValue(call, key);
+      return value ? `<span class="stat-chip">${escapeHtml(label)}: ${escapeHtml(value)}</span>` : null;
+    })
+    .filter(Boolean);
+  const wantsDemo = dataCollectionValue(call, 'wants_demo');
+  if (wantsDemo === true) chips.unshift('<span class="stat-chip stat-chip-highlight">✓ Wants demo</span>');
+  return chips.join('');
+}
+
 const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>';
 const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>';
 const ICON_CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>';
@@ -122,12 +164,18 @@ function openCallModal(call) {
         : null,
   ].filter(Boolean);
 
+  const topic = getCallTopic(call);
+  const dataChips = renderDataChips(call);
+
   document.getElementById('callModalTitle').textContent = call.contact?.phoneNumber || call.contactId;
-  document.getElementById('callModalStatusBadge').innerHTML = `<span class="badge ${call.status}">${escapeHtml(call.status)}</span>`;
+  document.getElementById('callModalStatusBadge').innerHTML =
+    `<span class="badge ${call.status}">${escapeHtml(call.status)}</span>${sentimentBadgeHtml(call)}`;
   document.getElementById('callModalMeta').innerHTML = meta.map((m) => `<span class="meta-item">${m}</span>`).join('');
   document.getElementById('callModalBody').innerHTML = `
+    ${topic ? `<div class="call-topic-tag">${escapeHtml(topic)}</div>` : ''}
     ${call.errorMessage ? `<div class="call-summary" style="background:var(--danger-bg);color:var(--danger-text)">${escapeHtml(call.errorMessage)}</div>` : ''}
     ${call.summary ? `<div class="call-summary">${escapeHtml(call.summary)}</div>` : ''}
+    ${dataChips ? `<div class="stat-chip-row" style="margin-bottom:16px">${dataChips}</div>` : ''}
     ${Array.isArray(call.transcript) && call.transcript.length ? `
       <div class="transcript-heading">${ICON_CHAT}<span>Conversation</span></div>
       <div class="transcript">${renderTranscript(call.transcript)}</div>

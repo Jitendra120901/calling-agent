@@ -89,13 +89,15 @@ async function loadCampaigns() {
     const empty = document.getElementById('campaignsEmpty');
     body.innerHTML = '';
     empty.style.display = campaigns.length ? 'none' : 'block';
+    const runningIds = [];
     for (const c of campaigns) {
       const row = document.createElement('tr');
       row.className = 'clickable' + (c.id === expandedCampaignId ? ' selected' : '');
+      if (c.status === 'running') runningIds.push(c.id);
       row.innerHTML = `
         <td>${escapeHtml(c.name)}</td>
         <td class="muted">${escapeHtml(c.agentId)}</td>
-        <td><span class="badge ${c.status}">${escapeHtml(c.status)}</span></td>
+        <td><span class="badge ${c.status}">${escapeHtml(c.status)}</span> <span class="muted" id="progress-${c.id}"></span></td>
         <td>
           <div class="row-actions">
             <button type="button" class="secondary" data-action="enroll" data-id="${c.id}">Enroll all</button>
@@ -125,8 +127,24 @@ async function loadCampaigns() {
         handleCampaignAction(btn.dataset.action, btn.dataset.id);
       });
     });
+    runningIds.forEach(loadCampaignProgress);
   } catch (err) {
     showError('Failed to load campaigns: ' + err.message);
+  }
+}
+
+async function loadCampaignProgress(id) {
+  try {
+    const detail = await api(`/campaigns/${id}`);
+    const stats = detail.stats || {};
+    const inFlight = (stats.queued || 0) + (stats.dispatching || 0) + (stats.initiated || 0) + (stats.in_progress || 0);
+    const total = Object.values(stats).reduce((sum, n) => sum + n, 0);
+    const done = total - inFlight;
+    const el = document.getElementById(`progress-${id}`);
+    if (!el) return;
+    el.textContent = total ? `${inFlight > 0 ? `· dispatching, ${done}/${total} done` : `· ${done}/${total} done`}` : '';
+  } catch (err) {
+    // non-critical
   }
 }
 

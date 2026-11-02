@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "ClaudeInChromeDomain(www.cartesia.ai)",
+      "mcp__claude-in-chrome__tabs_create_mcp",
+      "ClaudeInChromeDomain(www.haptik.ai)",
+      "mcp__claude-in-chrome__tabs_context_mcp"
+    ]
+  }
+}
