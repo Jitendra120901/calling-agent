@@ -26,14 +26,23 @@ export class CampaignsService {
     return this.campaigns.save(this.campaigns.create({ ...dto, userId }));
   }
 
-  findAll(userId: string): Promise<Campaign[]> {
-    return this.campaigns.find({ where: { userId }, order: { createdAt: 'DESC' } });
+  async findAll(userId: string): Promise<Campaign[]> {
+    const campaigns = await this.campaigns.find({ where: { userId }, order: { createdAt: 'DESC' } });
+    await Promise.all(
+      campaigns
+        .filter((c) => c.status === CampaignStatus.RUNNING)
+        .map((c) => this.reconcileStatus(c)),
+    );
+    return campaigns;
   }
 
   async findOne(userId: string, id: string): Promise<Campaign> {
     const campaign = await this.campaigns.findOne({ where: { id, userId } });
     if (!campaign) {
       throw new NotFoundException(`Campaign ${id} not found`);
+    }
+    if (campaign.status === CampaignStatus.RUNNING) {
+      await this.reconcileStatus(campaign);
     }
     return campaign;
   }
@@ -137,7 +146,20 @@ export class CampaignsService {
     if (!campaign || campaign.status !== CampaignStatus.RUNNING) {
       return;
     }
+    await this.reconcileStatus(campaign);
+  }
 
+  /**
+   * Re-checks a RUNNING campaign's calls and flips it to COMPLETED if none
+   * are in flight anymore, mutating the passed-in entity in place. This is
+   * the same check maybeCompleteCampaign does reactively right after a call
+   * finishes — it's duplicated here so that read paths (the campaigns list,
+   * a single campaign's detail/stats) self-heal a campaign that's stuck
+   * showing RUNNING because the reactive trigger never fired for it (e.g.
+   * it finished before this auto-complete logic existed, or a webhook/retry
+   * path updated the call without going through the usual completion call).
+   */
+  private async reconcileStatus(campaign: Campaign): Promise<void> {
     const inFlightStatuses = [
       CallStatus.QUEUED,
       CallStatus.DISPATCHING,
@@ -145,8 +167,8 @@ export class CampaignsService {
       CallStatus.IN_PROGRESS,
     ];
     const [totalCalls, inFlightCalls] = await Promise.all([
-      this.calls.count({ where: { campaignId } }),
-      this.calls.count({ where: { campaignId, status: In(inFlightStatuses) } }),
+      this.calls.count({ where: { campaignId: campaign.id } }),
+      this.calls.count({ where: { campaignId: campaign.id, status: In(inFlightStatuses) } }),
     ]);
 
     if (totalCalls > 0 && inFlightCalls === 0) {

@@ -10,58 +10,250 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 <style>
-  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  html, body { height: 100%; }
+  body { overflow-x: hidden; }
+
+  .auth-shell {
+    min-height: 100vh;
+    display: flex;
+  }
+
+  /* ---------- Brand wallpaper panel ---------- */
+  .auth-wallpaper {
+    position: relative;
+    flex: 1 1 48%;
+    min-width: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 48px 52px;
+    color: #eafdff;
+    background:
+      radial-gradient(900px 500px at 15% 110%, rgba(7,199,255,.25), transparent 60%),
+      linear-gradient(155deg, #06262c 0%, #0a4752 38%, #0fa3b3 72%, #15c2d5 100%);
+  }
+  .auth-wallpaper::before,
+  .auth-wallpaper::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(70px);
+    pointer-events: none;
+  }
+  .auth-wallpaper::before { width: 340px; height: 340px; top: -90px; right: -100px; background: rgba(7,199,255,.35); }
+  .auth-wallpaper::after { width: 320px; height: 320px; bottom: -120px; left: -80px; background: rgba(6,38,44,.55); }
+  .auth-wallpaper-grid {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,.14) 1px, transparent 1px);
+    background-size: 24px 24px;
+    -webkit-mask-image: radial-gradient(circle at 30% 20%, #000 0%, transparent 70%);
+    mask-image: radial-gradient(circle at 30% 20%, #000 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .auth-wallpaper-content { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; height: 100%; }
+
+  .wallpaper-brand { position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 11px; }
+  .wallpaper-brand .mark {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: rgba(255,255,255,.14);
+    border: 1px solid rgba(255,255,255,.22);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .wallpaper-brand .mark img { width: 24px; height: 24px; display: block; }
+  .wallpaper-brand .name { font-size: 16px; font-weight: 700; color: #fff; letter-spacing: -.01em; }
+  .wallpaper-brand .name small { display: block; font-size: 11px; font-weight: 500; color: rgba(234,253,255,.72); text-transform: uppercase; letter-spacing: .06em; margin-top: 1px; }
+
+  .wallpaper-copy { max-width: min(480px, 90%); }
+  .wallpaper-copy h2 { font-size: clamp(28px, 2.6vw, 34px); line-height: 1.28; font-weight: 700; color: #fff; margin: 0 0 14px; letter-spacing: -.015em; }
+  .wallpaper-copy p { font-size: 15px; line-height: 1.6; color: rgba(234,253,255,.82); margin: 0; font-weight: 400; }
+
+  .waveform { display: flex; align-items: flex-end; gap: 4px; height: 38px; margin: 26px 0; }
+  .waveform span {
+    width: 4px; border-radius: 3px;
+    background: rgba(255,255,255,.55);
+    animation: wave 1.3s ease-in-out infinite;
+    transform-origin: bottom;
+  }
+  .waveform span:nth-child(3n+1) { background: rgba(255,255,255,.9); }
+  @keyframes wave { 0%, 100% { transform: scaleY(.35); opacity: .55; } 50% { transform: scaleY(1); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .waveform span { animation: none; transform: scaleY(.7); opacity: .8; }
+  }
+
+  .wallpaper-points { list-style: none; margin: 28px 0 0; padding: 0; display: flex; flex-direction: column; gap: 11px; }
+  .wallpaper-points li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500; color: rgba(234,253,255,.9); }
+  .wallpaper-points svg { width: 17px; height: 17px; flex-shrink: 0; color: #a6f6ff; }
+
+  /* ---------- Form side ---------- */
+  .auth-main {
+    flex: 1 1 52%;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 26px 32px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .auth-main-bg {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(560px 340px at 88% 12%, rgba(21,194,213,.11), transparent 60%),
+      radial-gradient(460px 320px at 8% 92%, rgba(7,199,255,.09), transparent 60%);
+  }
+  .auth-main-bg::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(21,194,213,.16) 1px, transparent 1px);
+    background-size: 26px 26px;
+    -webkit-mask-image: radial-gradient(circle at 82% 8%, #000 0%, transparent 55%);
+    mask-image: radial-gradient(circle at 82% 8%, #000 0%, transparent 55%);
+  }
+  .auth-main-center { position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; }
   .auth-card {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 36px 34px;
+    border-top: 3px solid var(--primary);
+    border-radius: 18px;
+    padding: 38px 36px;
     width: 100%;
     max-width: 380px;
     box-shadow: var(--shadow-md);
   }
-  .auth-brand { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 24px; }
-  .auth-brand img { width: 52px; height: 52px; border-radius: 14px; }
-  .auth-brand h1 { font-size: 18px; font-weight: 800; color: var(--title); margin: 0; }
-  .auth-brand .sub { font-size: 12.5px; color: var(--muted); font-weight: 500; }
-  .auth-form { display: flex; flex-direction: column; gap: 12px; }
+  .auth-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 26px; }
+  .auth-brand h1 { font-size: 20px; font-weight: 700; color: var(--title); margin: 0; letter-spacing: -.01em; }
+  .auth-brand .sub { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+  .auth-form { display: flex; flex-direction: column; gap: 16px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12.5px; font-weight: 600; color: var(--text); }
   .auth-form input { width: 100%; flex: none; }
-  .auth-form button { width: 100%; padding: 11px; font-size: 14px; }
-  .auth-toggle { text-align: center; margin-top: 18px; font-size: 13px; color: var(--muted); }
+
+  .password-field { position: relative; }
+  .password-field input { padding-right: 40px; width: 100%; }
+  .password-toggle {
+    position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+    width: 32px; height: 32px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; border: none; box-shadow: none;
+    color: var(--muted); cursor: pointer; border-radius: 8px;
+  }
+  .password-toggle:hover { background: var(--gray-bg); color: var(--text); transform: translateY(-50%); }
+  .password-toggle svg { width: 17px; height: 17px; }
+
+  .auth-form button[type="submit"] {
+    width: 100%; padding: 11px; font-size: 14px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.4); border-top-color: #fff;
+    animation: spin .7s linear infinite; display: none;
+  }
+  button.is-loading .spinner { display: inline-block; }
+  button.is-loading .btn-label { opacity: .85; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .auth-toggle { text-align: center; margin-top: 20px; font-size: 13px; color: var(--muted); }
   .auth-toggle a { color: var(--primary-dark); font-weight: 600; text-decoration: none; cursor: pointer; }
-  .field-label { font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: -6px; }
+  .auth-toggle a:hover { text-decoration: underline; }
+
+  @media (max-width: 880px) {
+    .auth-shell { flex-direction: column; }
+    .auth-wallpaper { flex: none; padding: 30px 26px; min-height: 0; }
+    .auth-wallpaper-content { justify-content: flex-start; }
+    .waveform, .wallpaper-points { display: none; }
+    .wallpaper-copy { margin-top: 54px; max-width: none; }
+    .wallpaper-copy h2 { font-size: 20px; margin-bottom: 0; }
+    .wallpaper-copy p { display: none; }
+    .auth-main { padding: 28px 20px 40px; }
+  }
 </style>
 </head>
 <body>
 
-<div class="auth-card">
-  <div class="auth-brand">
-    <img src="/brand-icon.png" alt="Specigo" />
-    <h1 id="formTitle">Sign in to Specigo Voice</h1>
-    <div class="sub">Your AI calling agent dashboard</div>
-  </div>
+<div class="auth-shell">
+  <aside class="auth-wallpaper">
+    <div class="auth-wallpaper-grid"></div>
+    <div class="auth-wallpaper-content">
+      <div class="wallpaper-brand">
+        <span class="mark"><img src="/brand-icon.png" alt="" /></span>
+        <span class="name">Specigo Voice<small>AI Calling Agent</small></span>
+      </div>
 
-  <div id="errorBanner" class="error-banner" style="margin-bottom:14px"></div>
+      <div class="wallpaper-copy">
+        <h2>Outbound calling, run by AI — built for Specigo.</h2>
+        <div class="waveform" aria-hidden="true">
+          <span style="height:14px; animation-delay:0ms"></span>
+          <span style="height:26px; animation-delay:60ms"></span>
+          <span style="height:18px; animation-delay:120ms"></span>
+          <span style="height:34px; animation-delay:180ms"></span>
+          <span style="height:22px; animation-delay:240ms"></span>
+          <span style="height:38px; animation-delay:300ms"></span>
+          <span style="height:16px; animation-delay:360ms"></span>
+          <span style="height:30px; animation-delay:420ms"></span>
+          <span style="height:20px; animation-delay:480ms"></span>
+          <span style="height:36px; animation-delay:540ms"></span>
+          <span style="height:14px; animation-delay:600ms"></span>
+          <span style="height:28px; animation-delay:660ms"></span>
+          <span style="height:19px; animation-delay:720ms"></span>
+          <span style="height:32px; animation-delay:780ms"></span>
+          <span style="height:17px; animation-delay:840ms"></span>
+          <span style="height:24px; animation-delay:900ms"></span>
+        </div>
+        <p>Launch voice campaigns, track every conversation, and keep consent airtight — all from one dashboard.</p>
+        <ul class="wallpaper-points">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>AI voice agent calling at scale</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Live campaign &amp; call analytics</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Built-in do-not-call compliance</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
 
-  <form id="authForm" class="auth-form">
-    <div id="nameField" style="display:none">
-      <div class="field-label">Name</div>
-      <input id="name" placeholder="Your name" />
-    </div>
-    <div>
-      <div class="field-label">Email</div>
-      <input id="email" type="email" required placeholder="you@company.com" />
-    </div>
-    <div>
-      <div class="field-label">Password</div>
-      <input id="password" type="password" required placeholder="At least 8 characters" minlength="8" />
-    </div>
-    <button type="submit" id="submitBtn">Sign in</button>
-  </form>
+  <main class="auth-main">
+    <div class="auth-main-bg"></div>
 
-  <div class="auth-toggle">
-    <span id="toggleText">Don't have an account? <a id="toggleLink">Create one</a></span>
-  </div>
+    <div class="auth-main-center">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <h1 id="formTitle">Sign in to Specigo Voice</h1>
+          <div class="sub">Your AI calling agent dashboard</div>
+        </div>
+
+        <div id="errorBanner" class="error-banner" style="margin-bottom:14px"></div>
+
+        <form id="authForm" class="auth-form">
+          <div class="field" id="nameField" style="display:none">
+            <label for="name">Name</label>
+            <input id="name" placeholder="Your name" />
+          </div>
+          <div class="field">
+            <label for="email">Email</label>
+            <input id="email" type="email" required placeholder="you@company.com" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="password-field">
+              <input id="password" type="password" required placeholder="At least 8 characters" minlength="8" autocomplete="current-password" />
+              <button type="button" class="password-toggle" id="passwordToggle" aria-label="Show password" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" id="submitBtn">
+            <span class="spinner"></span>
+            <span class="btn-label">Sign in</span>
+          </button>
+        </form>
+
+        <div class="auth-toggle">
+          <span id="toggleText">Don't have an account? <a id="toggleLink">Create one</a></span>
+        </div>
+      </div>
+    </div>
+  </main>
 </div>
 
 <script src="/app.js"></script>
@@ -74,9 +266,9 @@ let mode = 'login';
 
 function setMode(next) {
   mode = next;
-  document.getElementById('nameField').style.display = mode === 'signup' ? 'block' : 'none';
+  document.getElementById('nameField').style.display = mode === 'signup' ? 'flex' : 'none';
   document.getElementById('formTitle').textContent = mode === 'signup' ? 'Create your account' : 'Sign in to Specigo Voice';
-  document.getElementById('submitBtn').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+  document.querySelector('#submitBtn .btn-label').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
   document.getElementById('toggleText').innerHTML = mode === 'signup'
     ? 'Already have an account? <a id="toggleLink">Sign in</a>'
     : "Don't have an account? <a id=\"toggleLink\">Create one</a>";
@@ -84,11 +276,26 @@ function setMode(next) {
 }
 document.getElementById('toggleLink').addEventListener('click', () => setMode('signup'));
 
+document.getElementById('passwordToggle').addEventListener('click', () => {
+  const input = document.getElementById('password');
+  const btn = document.getElementById('passwordToggle');
+  const showing = input.type === 'text';
+  input.type = showing ? 'password' : 'text';
+  btn.setAttribute('aria-pressed', String(!showing));
+  btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  btn.innerHTML = showing
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/><circle cx="12" cy="12" r="3"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.3 21.3 0 0 1 5.06-6.06M9.9 4.24A10.4 10.4 0 0 1 12 4c7 0 11 8 11 8a21.3 21.3 0 0 1-2.61 3.81M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>';
+});
+
 document.getElementById('authForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
   const name = document.getElementById('name').value.trim();
+  const submitBtn = document.getElementById('submitBtn');
+  submitBtn.disabled = true;
+  submitBtn.classList.add('is-loading');
   try {
     const body = mode === 'signup' ? { email, password, name: name || undefined } : { email, password };
     const result = await api(`/auth/${mode}`, { method: 'POST', body: JSON.stringify(body) });
@@ -97,6 +304,8 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
     window.location.href = '/';
   } catch (err) {
     showError(err.message);
+    submitBtn.disabled = false;
+    submitBtn.classList.remove('is-loading');
   }
 });
 </script>

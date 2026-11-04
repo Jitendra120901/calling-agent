@@ -122,11 +122,15 @@ async function loadCalls() {
       const hasDetail = callHasDetail(call);
       row.className = hasDetail ? 'clickable' : '';
       const topic = getCallTopic(call);
+      const chatIcon = `<span class="chat-icon" data-tooltip="View conversation" role="img" aria-label="View conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>`;
+      const outcomeCell = hasDetail
+        ? `<div class="outcome-cell">${topic ? `<span>${escapeHtml(topic)}</span>` : ''}${chatIcon}</div>`
+        : '—';
       row.innerHTML = `
         <td>${escapeHtml(call.contact?.phoneNumber || call.contactId)}</td>
         <td class="muted">${escapeHtml(campaignsById[call.campaignId] || '—')}</td>
         <td><span class="badge ${call.status}">${escapeHtml(call.status)}</span>${sentimentBadgeHtml(call)}</td>
-        <td class="muted">${topic ? escapeHtml(topic) : hasDetail ? 'View ▸' : '—'}</td>
+        <td class="muted">${outcomeCell}</td>
         <td>${call.attempts}</td>`;
       if (hasDetail) {
         row.addEventListener('click', () => openCallModal(call));
