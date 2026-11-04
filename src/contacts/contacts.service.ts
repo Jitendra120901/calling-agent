@@ -20,21 +20,21 @@ export class ContactsService {
     private readonly contacts: Repository<Contact>,
   ) {}
 
-  create(dto: CreateContactDto): Promise<Contact> {
-    const contact = this.contacts.create(dto);
+  create(userId: string, dto: CreateContactDto): Promise<Contact> {
+    const contact = this.contacts.create({ ...dto, userId });
     return this.contacts.save(contact);
   }
 
-  findAll(filters: { doNotCall?: boolean } = {}): Promise<Contact[]> {
-    return this.contacts.find({ where: filters, order: { createdAt: 'DESC' } });
+  findAll(userId: string, filters: { doNotCall?: boolean } = {}): Promise<Contact[]> {
+    return this.contacts.find({ where: { userId, ...filters }, order: { createdAt: 'DESC' } });
   }
 
-  findByPhoneNumber(phoneNumber: string): Promise<Contact | null> {
-    return this.contacts.findOne({ where: { phoneNumber } });
+  findByPhoneNumber(userId: string, phoneNumber: string): Promise<Contact | null> {
+    return this.contacts.findOne({ where: { userId, phoneNumber } });
   }
 
-  async markDoNotCall(phoneNumber: string): Promise<Contact | null> {
-    const contact = await this.findByPhoneNumber(phoneNumber);
+  async markDoNotCall(userId: string, phoneNumber: string): Promise<Contact | null> {
+    const contact = await this.findByPhoneNumber(userId, phoneNumber);
     if (!contact) {
       return null;
     }
@@ -43,12 +43,22 @@ export class ContactsService {
     return this.contacts.save(contact);
   }
 
+  async markCallable(userId: string, phoneNumber: string): Promise<Contact | null> {
+    const contact = await this.findByPhoneNumber(userId, phoneNumber);
+    if (!contact) {
+      return null;
+    }
+    contact.doNotCall = false;
+    contact.consentStatus = ConsentStatus.GRANTED;
+    return this.contacts.save(contact);
+  }
+
   /**
    * Expects a CSV with headers `name,phone_number`. Phone numbers must
    * already be in E.164 format (+countrycode...) — this does not attempt
    * to guess a country code for bare local numbers.
    */
-  async importCsv(buffer: Buffer): Promise<ImportSummary> {
+  async importCsv(userId: string, buffer: Buffer): Promise<ImportSummary> {
     const rows: Array<Record<string, string>> = parse(buffer, {
       columns: (header: string[]) => header.map((h) => h.trim().toLowerCase()),
       skip_empty_lines: true,
@@ -67,7 +77,7 @@ export class ContactsService {
         continue;
       }
 
-      const existing = await this.findByPhoneNumber(phoneNumber);
+      const existing = await this.findByPhoneNumber(userId, phoneNumber);
       if (existing) {
         if (name && name !== existing.name) {
           existing.name = name;
@@ -77,17 +87,17 @@ export class ContactsService {
         continue;
       }
 
-      await this.contacts.save(this.contacts.create({ name, phoneNumber }));
+      await this.contacts.save(this.contacts.create({ name, phoneNumber, userId }));
       summary.imported += 1;
     }
 
     return summary;
   }
 
-  findManyByIds(ids: string[]): Promise<Contact[]> {
+  findManyByIds(userId: string, ids: string[]): Promise<Contact[]> {
     if (ids.length === 0) {
       return Promise.resolve([]);
     }
-    return this.contacts.findBy({ id: In(ids) });
+    return this.contacts.findBy({ id: In(ids), userId });
   }
 }

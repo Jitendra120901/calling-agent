@@ -3,9 +3,12 @@ import {
   CreateDateColumn,
   Entity,
   Index,
+  JoinColumn,
+  ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { User } from '../users/user.entity';
 
 export enum ConsentStatus {
   UNKNOWN = 'unknown',
@@ -14,30 +17,37 @@ export enum ConsentStatus {
 }
 
 @Entity('contacts')
+@Index(['userId', 'phoneNumber'], { unique: true })
 export class Contact {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
+
+  @Column({ name: 'user_id' })
+  userId: string;
+
   @Column({ type: 'varchar', length: 150, nullable: true })
   name: string | null;
 
-  // E.164 format, e.g. +919876543210
-  @Index({ unique: true })
+  // E.164 format, e.g. +91XXXXXXXXXX
   @Column({ type: 'varchar', length: 20 })
   phoneNumber: string;
 
-  @Column({ type: 'enum', enum: ConsentStatus, default: ConsentStatus.UNKNOWN })
+  @Column({ type: 'simple-enum', enum: ConsentStatus, default: ConsentStatus.UNKNOWN })
   consentStatus: ConsentStatus;
 
   @Column({ type: 'boolean', default: false })
   doNotCall: boolean;
 
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ type: 'simple-json', nullable: true })
   metadata: Record<string, unknown> | null;
 
-  @CreateDateColumn({ type: 'timestamptz' })
+  @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;
 
-  @UpdateDateColumn({ type: 'timestamptz' })
+  @UpdateDateColumn({ type: 'datetime' })
   updatedAt: Date;
 }

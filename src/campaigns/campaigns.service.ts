@@ -22,24 +22,24 @@ export class CampaignsService {
     private readonly dispatchQueue: Queue,
   ) {}
 
-  create(dto: CreateCampaignDto): Promise<Campaign> {
-    return this.campaigns.save(this.campaigns.create(dto));
+  create(userId: string, dto: CreateCampaignDto): Promise<Campaign> {
+    return this.campaigns.save(this.campaigns.create({ ...dto, userId }));
   }
 
-  findAll(): Promise<Campaign[]> {
-    return this.campaigns.find({ order: { createdAt: 'DESC' } });
+  findAll(userId: string): Promise<Campaign[]> {
+    return this.campaigns.find({ where: { userId }, order: { createdAt: 'DESC' } });
   }
 
-  async findOne(id: string): Promise<Campaign> {
-    const campaign = await this.campaigns.findOne({ where: { id } });
+  async findOne(userId: string, id: string): Promise<Campaign> {
+    const campaign = await this.campaigns.findOne({ where: { id, userId } });
     if (!campaign) {
       throw new NotFoundException(`Campaign ${id} not found`);
     }
     return campaign;
   }
 
-  async stats(id: string) {
-    await this.findOne(id);
+  async stats(userId: string, id: string) {
+    await this.findOne(userId, id);
     const rows: Array<{ status: CallStatus; count: string }> = await this.calls
       .createQueryBuilder('call')
       .select('call.status', 'status')
@@ -58,16 +58,16 @@ export class CampaignsService {
    * Creates one queued Call row per eligible contact. Contacts already
    * enrolled in this campaign, or flagged doNotCall, are skipped.
    */
-  async enrollContacts(campaignId: string, dto: EnrollContactsDto) {
-    const campaign = await this.findOne(campaignId);
+  async enrollContacts(userId: string, campaignId: string, dto: EnrollContactsDto) {
+    const campaign = await this.findOne(userId, campaignId);
 
     if (!dto.all && (!dto.contactIds || dto.contactIds.length === 0)) {
       throw new BadRequestException('Provide contactIds or set all: true');
     }
 
     const contacts = dto.all
-      ? await this.contactsService.findAll({ doNotCall: false })
-      : (await this.contactsService.findManyByIds(dto.contactIds ?? [])).filter(
+      ? await this.contactsService.findAll(userId, { doNotCall: false })
+      : (await this.contactsService.findManyByIds(userId, dto.contactIds ?? [])).filter(
           (c) => !c.doNotCall,
         );
 
@@ -98,8 +98,8 @@ export class CampaignsService {
    * BullMQ worker's concurrency setting (CALL_DISPATCH_CONCURRENCY env
    * var), shared across all running campaigns — not per-campaign.
    */
-  async start(campaignId: string) {
-    const campaign = await this.findOne(campaignId);
+  async start(userId: string, campaignId: string) {
+    const campaign = await this.findOne(userId, campaignId);
     campaign.status = CampaignStatus.RUNNING;
     await this.campaigns.save(campaign);
 
@@ -118,8 +118,8 @@ export class CampaignsService {
     return { campaign, queued: queuedCalls.length };
   }
 
-  async pause(campaignId: string) {
-    const campaign = await this.findOne(campaignId);
+  async pause(userId: string, campaignId: string) {
+    const campaign = await this.findOne(userId, campaignId);
     campaign.status = CampaignStatus.PAUSED;
     return this.campaigns.save(campaign);
   }
@@ -128,7 +128,9 @@ export class CampaignsService {
    * Flips a running campaign to COMPLETED once every enrolled call has
    * reached a terminal state. Call this after any call is saved with a
    * terminal status. No-op for campaigns that are draft/paused/completed,
-   * or that have no calls enrolled yet.
+   * or that have no calls enrolled yet. Called from system flows (dispatch
+   * worker, post-call webhook) with no authenticated user in context, so
+   * it intentionally doesn't take/check a userId.
    */
   async maybeCompleteCampaign(campaignId: string): Promise<void> {
     const campaign = await this.campaigns.findOne({ where: { id: campaignId } });

@@ -2,9 +2,12 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  JoinColumn,
+  ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { User } from '../users/user.entity';
 
 export enum CampaignStatus {
   DRAFT = 'draft',
@@ -17,6 +20,13 @@ export enum CampaignStatus {
 export class Campaign {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
+
+  @Column({ name: 'user_id' })
+  userId: string;
 
   @Column({ type: 'varchar', length: 150 })
   name: string;
@@ -35,12 +45,12 @@ export class Campaign {
   @Column({ type: 'text', nullable: true })
   firstMessageTemplate: string | null;
 
-  @Column({ type: 'enum', enum: CampaignStatus, default: CampaignStatus.DRAFT })
+  @Column({ type: 'simple-enum', enum: CampaignStatus, default: CampaignStatus.DRAFT })
   status: CampaignStatus;
 
-  @CreateDateColumn({ type: 'timestamptz' })
+  @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;
 
-  @UpdateDateColumn({ type: 'timestamptz' })
+  @UpdateDateColumn({ type: 'datetime' })
   updatedAt: Date;
 }

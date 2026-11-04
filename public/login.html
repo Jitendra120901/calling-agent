@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sign in — Specigo Voice</title>
+<link rel="icon" href="/favicon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .auth-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 36px 34px;
+    width: 100%;
+    max-width: 380px;
+    box-shadow: var(--shadow-md);
+  }
+  .auth-brand { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 24px; }
+  .auth-brand img { width: 52px; height: 52px; border-radius: 14px; }
+  .auth-brand h1 { font-size: 18px; font-weight: 800; color: var(--title); margin: 0; }
+  .auth-brand .sub { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+  .auth-form { display: flex; flex-direction: column; gap: 12px; }
+  .auth-form input { width: 100%; flex: none; }
+  .auth-form button { width: 100%; padding: 11px; font-size: 14px; }
+  .auth-toggle { text-align: center; margin-top: 18px; font-size: 13px; color: var(--muted); }
+  .auth-toggle a { color: var(--primary-dark); font-weight: 600; text-decoration: none; cursor: pointer; }
+  .field-label { font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: -6px; }
+</style>
+</head>
+<body>
+
+<div class="auth-card">
+  <div class="auth-brand">
+    <img src="/brand-icon.png" alt="Specigo" />
+    <h1 id="formTitle">Sign in to Specigo Voice</h1>
+    <div class="sub">Your AI calling agent dashboard</div>
+  </div>
+
+  <div id="errorBanner" class="error-banner" style="margin-bottom:14px"></div>
+
+  <form id="authForm" class="auth-form">
+    <div id="nameField" style="display:none">
+      <div class="field-label">Name</div>
+      <input id="name" placeholder="Your name" />
+    </div>
+    <div>
+      <div class="field-label">Email</div>
+      <input id="email" type="email" required placeholder="you@company.com" />
+    </div>
+    <div>
+      <div class="field-label">Password</div>
+      <input id="password" type="password" required placeholder="At least 8 characters" minlength="8" />
+    </div>
+    <button type="submit" id="submitBtn">Sign in</button>
+  </form>
+
+  <div class="auth-toggle">
+    <span id="toggleText">Don't have an account? <a id="toggleLink">Create one</a></span>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+if (localStorage.getItem('authToken')) {
+  window.location.href = '/';
+}
+
+let mode = 'login';
+
+function setMode(next) {
+  mode = next;
+  document.getElementById('nameField').style.display = mode === 'signup' ? 'block' : 'none';
+  document.getElementById('formTitle').textContent = mode === 'signup' ? 'Create your account' : 'Sign in to Specigo Voice';
+  document.getElementById('submitBtn').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+  document.getElementById('toggleText').innerHTML = mode === 'signup'
+    ? 'Already have an account? <a id="toggleLink">Sign in</a>'
+    : "Don't have an account? <a id=\"toggleLink\">Create one</a>";
+  document.getElementById('toggleLink').addEventListener('click', () => setMode(mode === 'signup' ? 'login' : 'signup'));
+}
+document.getElementById('toggleLink').addEventListener('click', () => setMode('signup'));
+
+document.getElementById('authForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value;
+  const name = document.getElementById('name').value.trim();
+  try {
+    const body = mode === 'signup' ? { email, password, name: name || undefined } : { email, password };
+    const result = await api(`/auth/${mode}`, { method: 'POST', body: JSON.stringify(body) });
+    localStorage.setItem('authToken', result.accessToken);
+    localStorage.setItem('authUser', JSON.stringify(result.user));
+    window.location.href = '/';
+  } catch (err) {
+    showError(err.message);
+  }
+});
+</script>
+</body>
+</html>

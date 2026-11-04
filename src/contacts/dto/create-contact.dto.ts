@@ -10,7 +10,7 @@ export class CreateContactDto {
   name?: string;
 
   @IsString()
-  @Matches(E164_REGEX, { message: 'phoneNumber must be in E.164 format, e.g. +919876543210' })
+  @Matches(E164_REGEX, { message: 'phoneNumber must be in E.164 format, e.g. +91XXXXXXXXXX' })
   phoneNumber: string;
 
   @IsOptional()

@@ -1,8 +1,10 @@
+import { join } from 'path';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
+import { AuthModule } from './auth/auth.module';
 import { CallsModule } from './calls/calls.module';
 import { Call } from './calls/call.entity';
 import { CampaignsModule } from './campaigns/campaigns.module';
@@ -11,6 +13,8 @@ import { ContactsModule } from './contacts/contacts.module';
 import { Contact } from './contacts/contact.entity';
 import { ElevenLabsModule } from './elevenlabs/elevenlabs.module';
 import { QueueModule } from './queue/queue.module';
+import { User } from './users/user.entity';
+import { UsersModule } from './users/users.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
@@ -19,13 +23,9 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.get<string>('DB_HOST', 'localhost'),
-        port: config.get<number>('DB_PORT', 5432),
-        username: config.get<string>('DB_USERNAME', 'postgres'),
-        password: config.get<string>('DB_PASSWORD', 'postgres'),
-        database: config.get<string>('DB_DATABASE', 'calling_agent'),
-        entities: [Contact, Campaign, Call],
+        type: 'better-sqlite3',
+        database: join(process.cwd(), config.get<string>('DB_PATH', 'data/calling-agent.sqlite')),
+        entities: [User, Contact, Campaign, Call],
         // Migrations only — never auto-sync a database that has real data.
         synchronize: false,
       }),
@@ -40,6 +40,8 @@ import { WebhooksModule } from './webhooks/webhooks.module';
         },
       }),
     }),
+    UsersModule,
+    AuthModule,
     ElevenLabsModule,
     ContactsModule,
     CampaignsModule,

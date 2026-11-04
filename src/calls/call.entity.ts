@@ -50,7 +50,7 @@ export class Call {
   @Column({ type: 'varchar', length: 100, nullable: true })
   providerCallId: string | null;
 
-  @Column({ type: 'enum', enum: CallStatus, default: CallStatus.QUEUED })
+  @Column({ type: 'simple-enum', enum: CallStatus, default: CallStatus.QUEUED })
   status: CallStatus;
 
   @Column({ type: 'int', default: 0 })
@@ -69,24 +69,24 @@ export class Call {
   callSuccessful: boolean | null;
 
   // Raw transcript turns as returned by ElevenLabs.
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ type: 'simple-json', nullable: true })
   transcript: unknown[] | null;
 
   // Raw analysis object from the post-call webhook (summary, extracted
   // data points, evaluation results) kept as-is for anything not yet
   // promoted to its own column.
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ type: 'simple-json', nullable: true })
   analysis: Record<string, unknown> | null;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: 'datetime', nullable: true })
   startedAt: Date | null;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: 'datetime', nullable: true })
   completedAt: Date | null;
 
-  @CreateDateColumn({ type: 'timestamptz' })
+  @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;
 
-  @UpdateDateColumn({ type: 'timestamptz' })
+  @UpdateDateColumn({ type: 'datetime' })
   updatedAt: Date;
 }
