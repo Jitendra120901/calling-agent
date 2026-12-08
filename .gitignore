@@ -5,3 +5,6 @@ dist/
 .DS_Store
 coverage/
 data/
+
+# One-off debug/test scripts and their output — never meant to be committed.
+scratch-*
