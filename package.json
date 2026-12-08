@@ -6,7 +6,9 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
+    "prestart": "docker compose up -d redis",
     "start": "nest start",
+    "prestart:dev": "docker compose up -d redis",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
