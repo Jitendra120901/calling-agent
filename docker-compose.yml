@@ -6,5 +6,17 @@ services:
     volumes:
       - calling_agent_redis:/data
 
+  # Self-hosted LiveKit server for the new (in-progress) calling pipeline.
+  # --dev uses LiveKit's built-in dev API key/secret ("devkey" / "secret") —
+  # fine for local testing, must be replaced with real generated keys before
+  # this ever runs on a publicly reachable server (e.g. the Hostinger box).
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --dev --bind 0.0.0.0
+    ports:
+      - '7880:7880' # HTTP/WebSocket signaling
+      - '7881:7881' # TCP fallback for RTC
+      - '50000-50100:50000-50100/udp' # RTC media (narrow range for local dev; widen for real concurrent calls)
+
 volumes:
   calling_agent_redis:

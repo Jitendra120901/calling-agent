@@ -15,6 +15,7 @@ import { ElevenLabsModule } from './elevenlabs/elevenlabs.module';
 import { QueueModule } from './queue/queue.module';
 import { User } from './users/user.entity';
 import { UsersModule } from './users/users.module';
+import { VoiceAgentModule } from './voice-agent/voice-agent.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
@@ -48,6 +49,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     CallsModule,
     QueueModule,
     WebhooksModule,
+    VoiceAgentModule,
   ],
   controllers: [AppController],
 })
