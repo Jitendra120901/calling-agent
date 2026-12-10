@@ -2,6 +2,10 @@ import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common
 import { ConfigService } from '@nestjs/config';
 import { PRIYA_SYSTEM_PROMPT } from './priya-prompt';
 
+// The whole history is re-billed on every turn, so an unbounded one makes long
+// calls cost quadratically more tokens. ~8 exchanges is plenty of context.
+const MAX_HISTORY_MESSAGES = 16;
+
 const CHAT_COMPLETIONS_URL = 'https://api.vachana.ai/v1/chat/completions';
 
 export interface ChatMessage {
@@ -56,14 +60,13 @@ export class GnaniLlmService {
     // message (on a copy, never stored in history): over a long call the model
     // drifts into mirroring the caller's language and giving long answers.
     const reminder = englishOnlyRequested(history)
-      ? 'The caller asked for English only: reply in simple spoken English.'
-      : 'Reply in Hinglish (Hindi in Devanagari + English words), even if the caller spoke English. Do not switch to full English.';
-    const messages = history.map((m) => ({ ...m }));
+      ? 'Caller wants English only: simple spoken English, max two short sentences.'
+      : 'Hinglish (Devanagari + English words) even if caller used English; max two short sentences, one question.';
+    const [system, ...rest] = history;
+    const messages = [system, ...rest.slice(-MAX_HISTORY_MESSAGES)].map((m) => ({ ...m }));
     const last = messages[messages.length - 1];
     if (last?.role === 'user') {
-      last.content = `${last.content}
-
-[Reminder: ${reminder} At most two short sentences, one question max.]`;
+      last.content = last.content + ' [' + reminder + ']';
     }
 
     const response = await fetch(CHAT_COMPLETIONS_URL, {
