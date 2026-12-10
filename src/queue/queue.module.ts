@@ -3,7 +3,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Call } from '../calls/call.entity';
 import { CampaignsModule } from '../campaigns/campaigns.module';
-import { ElevenLabsModule } from '../elevenlabs/elevenlabs.module';
+import { VoiceAgentModule } from '../voice-agent/voice-agent.module';
 import { CallDispatchProcessor } from './call-dispatch.processor';
 import { CALL_DISPATCH_QUEUE } from './constants';
 
@@ -11,7 +11,7 @@ import { CALL_DISPATCH_QUEUE } from './constants';
   imports: [
     TypeOrmModule.forFeature([Call]),
     BullModule.registerQueue({ name: CALL_DISPATCH_QUEUE }),
-    ElevenLabsModule,
+    VoiceAgentModule,
     CampaignsModule,
   ],
   providers: [CallDispatchProcessor],

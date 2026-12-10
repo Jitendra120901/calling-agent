@@ -24,6 +24,28 @@ const TTS_FRAME_SAMPLES = SAMPLE_RATE;
 const TTS_FRAME_BYTES = TTS_FRAME_SAMPLES * 2; // 16-bit samples
 const DEFAULT_VOICE = 'Shivani';
 
+// Matches the opening line given in PRIYA_SYSTEM_PROMPT. Spoken directly
+// (bypassing the LLM) the moment the caller's audio track goes live, so the
+// call opens with Priya's introduction instead of silence. Without this, the
+// callee hears nothing, says "Hello?" one or more times, and each one was
+// being treated as a fresh turn — producing near-identical restatements of
+// her introduction that sounded like a repeating loop.
+const OPENING_LINE =
+  'Namaste, main Priya bol rahi hoon, SpeciGo se baat kar rahi hoon. Kya main aapse do minute baat kar sakti hoon apne lab ke baare mein.';
+
+// Display shape for the dashboard's call transcript viewer (public/app.js
+// renderTranscript) — role values must be 'agent'/'user' (not the LLM
+// message roles 'assistant'/'user') to match its existing CSS/markup.
+export interface TranscriptTurn {
+  role: 'agent' | 'user';
+  message: string;
+  time_in_call_secs: number;
+}
+
+export interface JoinCallResult {
+  transcript: TranscriptTurn[];
+}
+
 /**
  * Joins a LiveKit room as "Priya" and runs the conversation loop for the
  * call's lifetime: caller audio -> Gnani STT -> Gnani LLM (Priya persona) ->
@@ -51,11 +73,16 @@ export class VoiceAgentService {
    * from whatever triggers a call (a test script today; the dispatch
    * pipeline once Plivo/SIP wiring exists).
    */
-  async joinCall(roomName: string, languageCode = 'hi-IN', voice = DEFAULT_VOICE): Promise<void> {
+  async joinCall(roomName: string, languageCode = 'hi-IN', voice = DEFAULT_VOICE): Promise<JoinCallResult> {
     const token = await this.tokenService.createAgentToken(roomName, 'priya');
     const liveKitUrl = this.config.getOrThrow<string>('LIVEKIT_URL');
 
     const history: ChatMessage[] = this.llmService.createConversation();
+    const startedAtMs = Date.now();
+    const transcript: TranscriptTurn[] = [];
+    const recordTurn = (role: 'agent' | 'user', message: string) => {
+      transcript.push({ role, message, time_in_call_secs: Math.round((Date.now() - startedAtMs) / 1000) });
+    };
 
     // Serializes turns for THIS call only: a transcript arriving mid-reply
     // queues rather than runs concurrently, since Gnani TTS only allows one
@@ -65,6 +92,7 @@ export class VoiceAgentService {
     // interfere with each other.
     let turnQueue: Promise<void> = Promise.resolve();
     let enqueueTurn: (text: string) => void = () => {};
+    let greeted = false;
 
     const sttSession = await this.sttService.startSession(languageCode, (t) => {
       if (t.isFinal && t.text.trim()) {
@@ -78,7 +106,7 @@ export class VoiceAgentService {
 
     enqueueTurn = (text: string) => {
       turnQueue = turnQueue
-        .then(() => this.handleTurn(text, history, ttsSession, audioSource, languageCode))
+        .then(() => this.handleTurn(text, history, recordTurn, ttsSession, audioSource, languageCode))
         .catch((err) => this.logger.error(`Turn failed: ${err.message}`));
     };
 
@@ -88,6 +116,15 @@ export class VoiceAgentService {
         this.pipeCallerAudioToStt(track, sttSession).catch((err) =>
           this.logger.error(`Caller audio pipe failed: ${err.message}`),
         );
+        // The caller's audio track only appears once they've actually
+        // answered, so this is our signal to open the call — exactly once,
+        // even if more audio tracks subscribe later.
+        if (!greeted) {
+          greeted = true;
+          turnQueue = turnQueue
+            .then(() => this.speakOpeningLine(history, recordTurn, ttsSession, audioSource, languageCode))
+            .catch((err) => this.logger.error(`Opening line failed: ${err.message}`));
+        }
       }
     });
 
@@ -106,6 +143,7 @@ export class VoiceAgentService {
     sttSession.close();
     ttsSession.close();
     await room.disconnect();
+    return { transcript };
   }
 
   private async pipeCallerAudioToStt(track: RemoteTrack, sttSession: GnaniSttSession): Promise<void> {
@@ -116,20 +154,44 @@ export class VoiceAgentService {
     }
   }
 
+  private async speakOpeningLine(
+    history: ChatMessage[],
+    recordTurn: (role: 'agent' | 'user', message: string) => void,
+    ttsSession: GnaniTtsSession,
+    audioSource: AudioSource,
+    languageCode: string,
+  ): Promise<void> {
+    history.push({ role: 'assistant', content: OPENING_LINE });
+    recordTurn('agent', OPENING_LINE);
+    this.logger.log(`Priya (opening): ${OPENING_LINE}`);
+    await this.speak(OPENING_LINE, ttsSession, audioSource, languageCode);
+  }
+
   private async handleTurn(
     userText: string,
     history: ChatMessage[],
+    recordTurn: (role: 'agent' | 'user', message: string) => void,
     ttsSession: GnaniTtsSession,
     audioSource: AudioSource,
     languageCode: string,
   ): Promise<void> {
     history.push({ role: 'user', content: userText });
+    recordTurn('user', userText);
     const reply = await this.llmService.reply(history);
     history.push({ role: 'assistant', content: reply });
+    recordTurn('agent', reply);
     this.logger.log(`Priya: ${reply}`);
+    await this.speak(reply, ttsSession, audioSource, languageCode);
+  }
 
+  private async speak(
+    text: string,
+    ttsSession: GnaniTtsSession,
+    audioSource: AudioSource,
+    languageCode: string,
+  ): Promise<void> {
     let carry = Buffer.alloc(0);
-    for await (const chunk of ttsSession.synthesize(reply, languageCode)) {
+    for await (const chunk of ttsSession.synthesize(text, languageCode)) {
       carry = Buffer.concat([carry, chunk]);
       while (carry.length >= TTS_FRAME_BYTES) {
         await this.captureFrame(audioSource, carry.subarray(0, TTS_FRAME_BYTES));

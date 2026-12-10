@@ -1,14 +1,18 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
 import { Repository } from 'typeorm';
 import { Call, CallStatus } from '../calls/call.entity';
 import { CampaignStatus } from '../campaigns/campaign.entity';
 import { CampaignsService } from '../campaigns/campaigns.service';
-import { ElevenLabsService } from '../elevenlabs/elevenlabs.service';
+import { OutboundCallService } from '../voice-agent/outbound-call.service';
 import { CALL_DISPATCH_QUEUE } from './constants';
+
+// A failed SIP dial lands here as an error message, not a structured code —
+// match the common carrier-level "nobody picked up" phrasings so these show
+// up as NO_ANSWER instead of a generic FAILED.
+const NO_ANSWER_PATTERN = /busy|no answer|not answered|486|480|cancel/i;
 
 @Processor(CALL_DISPATCH_QUEUE, {
   concurrency: Number(process.env.CALL_DISPATCH_CONCURRENCY ?? 2),
@@ -19,8 +23,7 @@ export class CallDispatchProcessor extends WorkerHost {
   constructor(
     @InjectRepository(Call)
     private readonly calls: Repository<Call>,
-    private readonly elevenLabs: ElevenLabsService,
-    private readonly config: ConfigService,
+    private readonly outboundCall: OutboundCallService,
     private readonly campaigns: CampaignsService,
   ) {
     super();
@@ -52,49 +55,36 @@ export class CallDispatchProcessor extends WorkerHost {
 
     call.status = CallStatus.DISPATCHING;
     call.attempts += 1;
+    call.startedAt = new Date();
     await this.calls.save(call);
 
-    const agentPhoneNumberId =
-      call.campaign.agentPhoneNumberId ?? this.config.get<string>('ELEVENLABS_AGENT_PHONE_NUMBER_ID');
-
-    if (!agentPhoneNumberId) {
-      call.status = CallStatus.FAILED;
-      call.errorMessage = 'No agentPhoneNumberId on campaign and no ELEVENLABS_AGENT_PHONE_NUMBER_ID default';
-      await this.calls.save(call);
-      await this.campaigns.maybeCompleteCampaign(call.campaignId);
-      return;
-    }
-
-    const dynamicVariables = call.campaign.firstMessageTemplate
-      ? { name: call.contact.name ?? 'there' }
-      : undefined;
+    const roomName = `call-${call.id}`;
 
     try {
-      const result = await this.elevenLabs.initiateOutboundCall({
-        toNumber: call.contact.phoneNumber,
-        agentId: call.campaign.agentId,
-        agentPhoneNumberId,
-        dynamicVariables,
-      });
+      const result = await this.outboundCall.placeCall(call.contact.phoneNumber, roomName);
 
-      if (!result.success) {
-        call.status = CallStatus.FAILED;
-        call.errorMessage = result.message ?? 'Unknown error from ElevenLabs';
+      call.providerCallId = roomName;
+      call.transcript = result.transcript;
+      call.durationSeconds = result.durationSeconds;
+      call.completedAt = new Date();
+
+      if (!result.answered) {
+        call.status = NO_ANSWER_PATTERN.test(result.errorMessage ?? '') ? CallStatus.NO_ANSWER : CallStatus.FAILED;
+        call.errorMessage = result.errorMessage;
         await this.calls.save(call);
         await this.campaigns.maybeCompleteCampaign(call.campaignId);
         return;
       }
 
-      call.status = CallStatus.INITIATED;
-      call.conversationId = result.conversationId ?? null;
-      call.providerCallId = result.callSid ?? null;
-      call.startedAt = new Date();
+      call.status = CallStatus.COMPLETED;
+      call.callSuccessful = true;
       await this.calls.save(call);
+      await this.campaigns.maybeCompleteCampaign(call.campaignId);
     } catch (error) {
-      // initiateOutboundCall can throw on network/connection errors (as opposed
-      // to returning { success: false }). Without this, BullMQ retries the job
-      // but the call row stays stuck on DISPATCHING forever, even once BullMQ
-      // gives up — mark it FAILED once no retries are left.
+      // placeCall can throw on infra errors (LiveKit/Plivo unreachable, etc.)
+      // as opposed to a normal unanswered-call result. Without this, BullMQ
+      // retries the job but the call row stays stuck on DISPATCHING forever,
+      // even once BullMQ gives up — mark it FAILED once no retries are left.
       const maxAttempts = job.opts.attempts ?? 1;
       const isLastAttempt = job.attemptsMade + 1 >= maxAttempts;
       call.errorMessage = error instanceof Error ? error.message : 'Unknown error dispatching call';
