@@ -5,8 +5,9 @@ export class CreateCampaignDto {
   @MaxLength(150)
   name: string;
 
+  @IsOptional()
   @IsString()
-  agentId: string;
+  agentId?: string;
 
   @IsOptional()
   @IsString()

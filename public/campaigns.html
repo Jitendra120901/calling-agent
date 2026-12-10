@@ -42,18 +42,15 @@
       <div class="panel-head"><h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></span>New Campaign</h2></div>
       <form id="campaignForm" class="inline-form">
         <input id="campaignName" placeholder="Campaign name" required />
-        <input id="campaignAgentId" placeholder="Agent ID" required />
-        <input id="campaignPhoneNumberId" placeholder="agentPhoneNumberId (optional)" />
-        <input id="campaignFirstMessage" placeholder="First message template (optional)" />
         <button type="submit">Create Campaign</button>
       </form>
-      <div class="hint">Agent ID is prefilled from this app's ELEVENLABS_AGENT_ID default.</div>
+      <div class="hint">Calls are made by Priya (Hindi AI voice agent) from the verified business number.</div>
     </div>
 
     <div class="panel" style="margin-top:18px; animation-delay:.08s">
       <div class="panel-head"><h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 6v8"/></svg></span>All Campaigns</h2></div>
       <table>
-        <thead><tr><th>Name</th><th>Agent</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Name</th><th>Voice agent</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="campaignsBody"></tbody>
       </table>
       <div id="campaignsEmpty" class="empty" style="display:none">No campaigns yet — create one above.</div>
@@ -68,17 +65,6 @@ requireAuth();
 mountUserFooter();
 let expandedCampaignId = null;
 let campaignStatsCache = {};
-
-async function loadConfig() {
-  try {
-    const defaults = await api('/config');
-    document.getElementById('campaignAgentId').value = defaults.defaultAgentId || '';
-    document.getElementById('campaignPhoneNumberId').placeholder =
-      defaults.defaultAgentPhoneNumberId ? 'agentPhoneNumberId (defaults to env)' : 'agentPhoneNumberId (optional)';
-  } catch (err) {
-    showError('Failed to load config: ' + err.message);
-  }
-}
 
 function renderStatsChips(stats) {
   const entries = Object.entries(stats || {});
@@ -100,7 +86,7 @@ async function loadCampaigns() {
       if (c.status === 'running') runningIds.push(c.id);
       row.innerHTML = `
         <td>${escapeHtml(c.name)}</td>
-        <td class="muted">${escapeHtml(c.agentId)}</td>
+        <td class="muted">Priya · Lakshmidevi</td>
         <td><span class="badge ${c.status}">${escapeHtml(c.status)}</span> <span class="muted" id="progress-${c.id}"></span></td>
         <td>
           <div class="row-actions">
@@ -188,22 +174,12 @@ async function handleCampaignAction(action, id) {
 document.getElementById('campaignForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = document.getElementById('campaignName').value.trim();
-  const agentId = document.getElementById('campaignAgentId').value.trim();
-  const agentPhoneNumberId = document.getElementById('campaignPhoneNumberId').value.trim();
-  const firstMessageTemplate = document.getElementById('campaignFirstMessage').value.trim();
   try {
     await api('/campaigns', {
       method: 'POST',
-      body: JSON.stringify({
-        name,
-        agentId,
-        agentPhoneNumberId: agentPhoneNumberId || undefined,
-        firstMessageTemplate: firstMessageTemplate || undefined,
-      }),
+      body: JSON.stringify({ name }),
     });
     document.getElementById('campaignName').value = '';
-    document.getElementById('campaignPhoneNumberId').value = '';
-    document.getElementById('campaignFirstMessage').value = '';
     showSuccess('Campaign created.');
     loadCampaigns();
   } catch (err) {
@@ -211,7 +187,6 @@ document.getElementById('campaignForm').addEventListener('submit', async (e) => 
   }
 });
 
-loadConfig();
 loadCampaigns();
 setInterval(loadCampaigns, 6000);
 </script>

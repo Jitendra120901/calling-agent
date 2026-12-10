@@ -23,7 +23,7 @@ export class CampaignsService {
   ) {}
 
   create(userId: string, dto: CreateCampaignDto): Promise<Campaign> {
-    return this.campaigns.save(this.campaigns.create({ ...dto, userId }));
+    return this.campaigns.save(this.campaigns.create({ ...dto, agentId: dto.agentId ?? 'priya', userId }));
   }
 
   async findAll(userId: string): Promise<Campaign[]> {

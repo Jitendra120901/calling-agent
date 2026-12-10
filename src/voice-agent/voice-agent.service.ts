@@ -22,7 +22,17 @@ const SAMPLE_RATE = 16000;
 // comment on captureFrame() below for why small frames corrupt audio here.
 const TTS_FRAME_SAMPLES = SAMPLE_RATE;
 const TTS_FRAME_BYTES = TTS_FRAME_SAMPLES * 2; // 16-bit samples
-const DEFAULT_VOICE = 'Shivani';
+const DEFAULT_VOICE = 'Lakshmidevi';
+
+// After the caller finishes a sentence, wait this long for them to continue
+// before replying — people pause mid-thought, and answering the first half
+// of a sentence feels like being talked over.
+const TURN_DELAY_MS = 800;
+// Energy-based "caller is talking over Priya" detector (16-bit PCM RMS).
+// Phone-line noise sits well below this; normal speech well above.
+const LOUD_RMS_THRESHOLD = 700;
+const LOUD_FRAMES_TO_INTERRUPT = 8; // 8 x 32ms frames ≈ 250ms of sustained speech
+const PLAYOUT_WAIT_TIMEOUT_MS = 15000;
 
 // Matches the opening line given in PRIYA_SYSTEM_PROMPT. Spoken directly
 // (bypassing the LLM) the moment the caller's audio track goes live, so the
@@ -46,15 +56,32 @@ export interface JoinCallResult {
   transcript: TranscriptTurn[];
 }
 
+type RecordTurn = (role: 'agent' | 'user', message: string) => void;
+
+/** Mutable per-call conversation state shared by the audio/STT/turn handlers. */
+interface CallState {
+  // True from when Priya starts speaking until her audio has actually played out.
+  speaking: boolean;
+  // Set when the caller talks over Priya; makes speak() stop and drain.
+  interrupted: boolean;
+  // The previous reply was cut off — the LLM should know the caller didn't hear all of it.
+  lastReplyInterrupted: boolean;
+  // The opening line is not interruptible (the caller's first "hello?" is not a real barge-in).
+  opening: boolean;
+  // Transcript text received but not yet turned into a reply (waiting out TURN_DELAY_MS).
+  pendingText: string;
+  debounce: NodeJS.Timeout | null;
+  // Bumped on every new caller transcript so an in-flight reply can tell it's gone stale.
+  version: number;
+}
+
 /**
  * Joins a LiveKit room as "Priya" and runs the conversation loop for the
  * call's lifetime: caller audio -> Gnani STT -> Gnani LLM (Priya persona) ->
  * Gnani TTS -> published back into the room as Priya's voice.
  *
- * V1 scope, deliberately: no barge-in/interruption handling (turns are
- * processed strictly one at a time), and this only runs against the local
- * LiveKit server — there is no telephony (Plivo) wiring yet. See project
- * notes for the phased plan.
+ * Turn-taking: replies wait TURN_DELAY_MS for the caller to finish, drop if
+ * the caller keeps talking, and Priya stops mid-sentence when interrupted.
  */
 @Injectable()
 export class VoiceAgentService {
@@ -80,40 +107,68 @@ export class VoiceAgentService {
     const history: ChatMessage[] = this.llmService.createConversation();
     const startedAtMs = Date.now();
     const transcript: TranscriptTurn[] = [];
-    const recordTurn = (role: 'agent' | 'user', message: string) => {
+    const recordTurn: RecordTurn = (role, message) => {
       transcript.push({ role, message, time_in_call_secs: Math.round((Date.now() - startedAtMs) / 1000) });
     };
 
-    // Serializes turns for THIS call only: a transcript arriving mid-reply
-    // queues rather than runs concurrently, since Gnani TTS only allows one
-    // request at a time per session. Declared before the STT session so the
-    // transcript callback closes over this call's own queue, not shared
-    // instance state — required for multiple concurrent calls to not
-    // interfere with each other.
-    let turnQueue: Promise<void> = Promise.resolve();
-    let enqueueTurn: (text: string) => void = () => {};
-    let greeted = false;
-
-    const sttSession = await this.sttService.startSession(languageCode, (t) => {
-      if (t.isFinal && t.text.trim()) {
-        enqueueTurn(t.text);
-      }
-    });
-    const ttsSession = await this.ttsService.startSession(voice);
+    const state: CallState = {
+      speaking: false,
+      interrupted: false,
+      lastReplyInterrupted: false,
+      opening: false,
+      pendingText: '',
+      debounce: null,
+      version: 0,
+    };
 
     const audioSource = new AudioSource(SAMPLE_RATE, 1);
     const localTrack = LocalAudioTrack.createAudioTrack('priya-voice', audioSource);
 
-    enqueueTurn = (text: string) => {
-      turnQueue = turnQueue
-        .then(() => this.handleTurn(text, history, recordTurn, ttsSession, audioSource, languageCode))
-        .catch((err) => this.logger.error(`Turn failed: ${err.message}`));
+    // Serializes turns for THIS call only: a reply queues behind the previous
+    // one rather than running concurrently, since Gnani TTS only allows one
+    // request at a time per session. Closes over this call's own queue, not
+    // shared instance state — required for concurrent calls not to interfere.
+    let turnQueue: Promise<void> = Promise.resolve();
+    let greeted = false;
+    let ttsSession!: GnaniTtsSession;
+
+    const enqueue = (task: () => Promise<void>, label: string) => {
+      turnQueue = turnQueue.then(task).catch((err) => this.logger.error(`${label} failed: ${err.message}`));
     };
+
+    const bargeIn = () => {
+      if (!state.speaking || state.interrupted || state.opening) return;
+      state.interrupted = true;
+      audioSource.clearQueue();
+      this.logger.log('Caller interrupted Priya — stopping playback');
+    };
+
+    const sttSession = await this.sttService.startSession(languageCode, (t) => {
+      const text = t.text.trim();
+      if (!text) return;
+      // Short utterances during the opening line are just the callee's own
+      // "hello?" — not a real answer, and replying to them restarts the intro.
+      if (state.opening && text.split(/\s+/).length <= 3) return;
+
+      bargeIn();
+      if (!t.isFinal) return;
+
+      state.version += 1;
+      state.pendingText = `${state.pendingText} ${text}`.trim();
+      if (state.debounce) clearTimeout(state.debounce);
+      state.debounce = setTimeout(() => {
+        const fullText = state.pendingText;
+        state.pendingText = '';
+        state.debounce = null;
+        enqueue(() => this.handleTurn(fullText, history, recordTurn, state, ttsSession, audioSource, languageCode), 'Turn');
+      }, TURN_DELAY_MS);
+    });
+    ttsSession = await this.ttsService.startSession(voice);
 
     const room = new Room();
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
       if (track.kind === TrackKind.KIND_AUDIO) {
-        this.pipeCallerAudioToStt(track, sttSession).catch((err) =>
+        this.pipeCallerAudioToStt(track, sttSession, bargeIn).catch((err) =>
           this.logger.error(`Caller audio pipe failed: ${err.message}`),
         );
         // The caller's audio track only appears once they've actually
@@ -121,10 +176,23 @@ export class VoiceAgentService {
         // even if more audio tracks subscribe later.
         if (!greeted) {
           greeted = true;
-          turnQueue = turnQueue
-            .then(() => this.speakOpeningLine(history, recordTurn, ttsSession, audioSource, languageCode))
-            .catch((err) => this.logger.error(`Opening line failed: ${err.message}`));
+          enqueue(
+            () => this.speakOpeningLine(history, recordTurn, state, ttsSession, audioSource, languageCode),
+            'Opening line',
+          );
         }
+      }
+    });
+
+    // A LiveKit room doesn't close itself just because the SIP participant
+    // (the caller) hangs up — other participants (Priya) stay connected
+    // until the room is explicitly closed or an idle-room timeout elsewhere
+    // eventually kicks in. Without this, joinCall() never resolves after a
+    // real call ends, leaving the Call row stuck on DISPATCHING/COMPLETED
+    // never gets set, and the campaign stuck RUNNING indefinitely.
+    room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+      if (participant.identity === 'caller') {
+        room.disconnect().catch((err) => this.logger.error(`Room disconnect failed: ${err.message}`));
       }
     });
 
@@ -140,23 +208,39 @@ export class VoiceAgentService {
     this.logger.log(`Priya joined room "${roomName}"`);
 
     await ended;
+    if (state.debounce) clearTimeout(state.debounce);
     sttSession.close();
     ttsSession.close();
     await room.disconnect();
     return { transcript };
   }
 
-  private async pipeCallerAudioToStt(track: RemoteTrack, sttSession: GnaniSttSession): Promise<void> {
+  private async pipeCallerAudioToStt(
+    track: RemoteTrack,
+    sttSession: GnaniSttSession,
+    onSustainedSpeech: () => void,
+  ): Promise<void> {
     const stream = new AudioStream(track, { sampleRate: SAMPLE_RATE, numChannels: 1, frameSizeMs: 32 });
+    let loudFrames = 0;
     for await (const frame of stream) {
       const buf = Buffer.from(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
       sttSession.sendFrame(buf);
+
+      let sumSquares = 0;
+      for (let i = 0; i < frame.data.length; i++) sumSquares += frame.data[i] * frame.data[i];
+      const rms = Math.sqrt(sumSquares / frame.data.length);
+      loudFrames = rms > LOUD_RMS_THRESHOLD ? loudFrames + 1 : Math.max(0, loudFrames - 1);
+      if (loudFrames >= LOUD_FRAMES_TO_INTERRUPT) {
+        loudFrames = 0;
+        onSustainedSpeech();
+      }
     }
   }
 
   private async speakOpeningLine(
     history: ChatMessage[],
-    recordTurn: (role: 'agent' | 'user', message: string) => void,
+    recordTurn: RecordTurn,
+    state: CallState,
     ttsSession: GnaniTtsSession,
     audioSource: AudioSource,
     languageCode: string,
@@ -164,42 +248,100 @@ export class VoiceAgentService {
     history.push({ role: 'assistant', content: OPENING_LINE });
     recordTurn('agent', OPENING_LINE);
     this.logger.log(`Priya (opening): ${OPENING_LINE}`);
-    await this.speak(OPENING_LINE, ttsSession, audioSource, languageCode);
+    state.opening = true;
+    try {
+      await this.speak(OPENING_LINE, state, ttsSession, audioSource, languageCode);
+    } finally {
+      state.opening = false;
+    }
   }
 
   private async handleTurn(
     userText: string,
     history: ChatMessage[],
-    recordTurn: (role: 'agent' | 'user', message: string) => void,
+    recordTurn: RecordTurn,
+    state: CallState,
     ttsSession: GnaniTtsSession,
     audioSource: AudioSource,
     languageCode: string,
   ): Promise<void> {
+    const version = state.version;
+
+    if (state.lastReplyInterrupted) {
+      state.lastReplyInterrupted = false;
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (history[i].role === 'assistant') {
+          history[i] = { role: 'assistant', content: `${history[i].content} [customer interrupted here]` };
+          break;
+        }
+      }
+    }
+
     history.push({ role: 'user', content: userText });
     recordTurn('user', userText);
     const reply = await this.llmService.reply(history);
+
+    // The caller kept talking while the LLM was thinking — this reply answers
+    // an outdated version of what they said. Drop it; the newer transcript
+    // already has its own turn queued.
+    if (state.version !== version) {
+      this.logger.log('Dropped a stale reply — caller kept talking');
+      return;
+    }
+
     history.push({ role: 'assistant', content: reply });
     recordTurn('agent', reply);
     this.logger.log(`Priya: ${reply}`);
-    await this.speak(reply, ttsSession, audioSource, languageCode);
+    await this.speak(reply, state, ttsSession, audioSource, languageCode);
   }
 
+  /**
+   * Speaks one utterance. Stops playing (but keeps draining the TTS socket,
+   * which Gnani requires before the next request) if the caller interrupts,
+   * and only reports done once the audio has actually finished playing out —
+   * captureFrame() returns well before that, which would otherwise make the
+   * barge-in detector think Priya had gone quiet while she was still talking.
+   */
   private async speak(
     text: string,
+    state: CallState,
     ttsSession: GnaniTtsSession,
     audioSource: AudioSource,
     languageCode: string,
   ): Promise<void> {
-    let carry = Buffer.alloc(0);
-    for await (const chunk of ttsSession.synthesize(text, languageCode)) {
-      carry = Buffer.concat([carry, chunk]);
-      while (carry.length >= TTS_FRAME_BYTES) {
-        await this.captureFrame(audioSource, carry.subarray(0, TTS_FRAME_BYTES));
-        carry = carry.subarray(TTS_FRAME_BYTES);
+    state.speaking = true;
+    state.interrupted = false;
+    try {
+      let carry = Buffer.alloc(0);
+      for await (const chunk of ttsSession.synthesize(text, languageCode)) {
+        if (state.interrupted) continue;
+        carry = Buffer.concat([carry, chunk]);
+        while (carry.length >= TTS_FRAME_BYTES && !state.interrupted) {
+          await this.captureFrame(audioSource, carry.subarray(0, TTS_FRAME_BYTES));
+          carry = carry.subarray(TTS_FRAME_BYTES);
+        }
       }
+      if (!state.interrupted && carry.length > 0) {
+        await this.captureFrame(audioSource, carry);
+      }
+      if (!state.interrupted) {
+        await this.waitForPlayout(audioSource);
+      }
+    } finally {
+      if (state.interrupted) state.lastReplyInterrupted = true;
+      state.speaking = false;
     }
-    if (carry.length > 0) {
-      await this.captureFrame(audioSource, carry);
+  }
+
+  private async waitForPlayout(audioSource: AudioSource): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, PLAYOUT_WAIT_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([audioSource.waitForPlayout(), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
