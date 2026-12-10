@@ -9,6 +9,29 @@ export interface ChatMessage {
   content: string;
 }
 
+const ASKS_FOR_ENGLISH = /(speak|talk|reply|answer|baat|bol).{0,25}english|english\s+(me|mein|main)\s+(baat|bol|bat)|only\s+(know|understand|speak)\s+english|english\s+only|in english please/i;
+const ASKS_FOR_HINDI = /(speak|talk|reply|answer|baat|bol).{0,25}hindi|hindi\s+(me|mein|main)\s+(baat|bol|bat)/i;
+
+// Whether the caller has explicitly asked for English-only. The latest
+// explicit request wins, so they can switch back to Hindi too.
+function englishOnlyRequested(history: ChatMessage[]): boolean {
+  let englishOnly = false;
+  for (const m of history) {
+    if (m.role !== 'user') continue;
+    if (ASKS_FOR_ENGLISH.test(m.content)) englishOnly = true;
+    else if (ASKS_FOR_HINDI.test(m.content)) englishOnly = false;
+  }
+  return englishOnly;
+}
+
+// Voice replies must stay short; if the model rambles anyway, keep the first
+// sentence and the closing one (usually the question) rather than a monologue.
+function trimToSpeakableLength(reply: string): string {
+  const sentences = reply.split(/(?<=[।.?!])\s+/).filter(Boolean);
+  if (sentences.length <= 3) return reply;
+  return `${sentences[0]} ${sentences[sentences.length - 1]}`;
+}
+
 @Injectable()
 export class GnaniLlmService {
   private readonly logger = new Logger(GnaniLlmService.name);
@@ -23,14 +46,28 @@ export class GnaniLlmService {
   }
 
   async reply(history: ChatMessage[]): Promise<string> {
+    // Re-state the language/length rules right next to the latest caller
+    // message (on a copy, never stored in history): over a long call the model
+    // drifts into mirroring the caller's language and giving long answers.
+    const reminder = englishOnlyRequested(history)
+      ? 'The caller asked for English only: reply in simple spoken English.'
+      : 'Reply in Hinglish (Hindi in Devanagari + English words), even if the caller spoke English. Do not switch to full English.';
+    const messages = history.map((m) => ({ ...m }));
+    const last = messages[messages.length - 1];
+    if (last?.role === 'user') {
+      last.content = `${last.content}
+
+[Reminder: ${reminder} At most two short sentences, one question max.]`;
+    }
+
     const response = await fetch(CHAT_COMPLETIONS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-Key-ID': this.apiKey },
       body: JSON.stringify({
         model: 'evon-v3.5',
-        messages: history,
+        messages,
         temperature: 0.6,
-        max_tokens: 300,
+        max_tokens: 140,
         // Thinking tokens otherwise eat into max_tokens and can leave
         // content empty with finish_reason "length" — not wanted for a
         // live voice agent that needs a reply every turn.
@@ -49,6 +86,6 @@ export class GnaniLlmService {
     if (!content) {
       throw new InternalServerErrorException('Gnani LLM returned no content (check finish_reason/max_tokens)');
     }
-    return content;
+    return trimToSpeakableLength(content.trim());
   }
 }
