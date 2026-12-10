@@ -40,7 +40,11 @@ export class OutboundCallService {
     const fromNumber = this.config.getOrThrow<string>('PLIVO_FROM_NUMBER');
     const startedAtMs = Date.now();
 
-    const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName);
+    let markAnswered!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      markAnswered = resolve;
+    });
+    const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName, answered);
     // Give Sneha a moment to connect and warm up her STT/TTS sessions before
     // the SIP leg actually rings — otherwise she can miss the first moment
     // of audio once the callee answers.
@@ -56,6 +60,8 @@ export class OutboundCallService {
         // than finding out asynchronously after we've already moved on.
         waitUntilAnswered: true,
       });
+      // Brief settle time so the first syllable isn't clipped as audio bridges.
+      setTimeout(markAnswered, 400);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown SIP dial error';
       this.logger.warn(`Call to ${toNumber} was not answered: ${message}`);

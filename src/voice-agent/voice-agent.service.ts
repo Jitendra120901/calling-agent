@@ -85,6 +85,12 @@ interface CallState {
   debounce: NodeJS.Timeout | null;
   // Bumped on every new caller transcript so an in-flight reply can tell it's gone stale.
   version: number;
+  // True once the callee has actually picked up. Before that the SIP leg is only
+  // ringing/playing a dial tone, so speaking or listening would be wasted.
+  answered: boolean;
+  // Consecutive LLM failures — one is retried politely, a second ends the call.
+  llmFailures: number;
+  endCall: () => void;
 }
 
 /**
@@ -117,6 +123,8 @@ export class VoiceAgentService {
     languageCode = 'hi-IN',
     voice = DEFAULT_VOICE,
     contactName?: string | null,
+    // Resolves when the callee picks up; Sneha only speaks and listens after that.
+    answered: Promise<void> = Promise.resolve(),
   ): Promise<JoinCallResult> {
     const token = await this.tokenService.createAgentToken(roomName, 'priya');
     const liveKitUrl = this.config.getOrThrow<string>('LIVEKIT_URL');
@@ -137,6 +145,9 @@ export class VoiceAgentService {
       pendingText: '',
       debounce: null,
       version: 0,
+      answered: false,
+      llmFailures: 0,
+      endCall: () => {},
     };
 
     const audioSource = new AudioSource(SAMPLE_RATE, 1);
@@ -147,7 +158,6 @@ export class VoiceAgentService {
     // request at a time per session. Closes over this call's own queue, not
     // shared instance state — required for concurrent calls not to interfere.
     let turnQueue: Promise<void> = Promise.resolve();
-    let greeted = false;
     let ttsSession!: GnaniTtsSession;
 
     const enqueue = (task: () => Promise<void>, label: string) => {
@@ -184,19 +194,9 @@ export class VoiceAgentService {
     const room = new Room();
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
       if (track.kind === TrackKind.KIND_AUDIO) {
-        this.pipeCallerAudioToStt(track, sttSession, bargeIn).catch((err) =>
+        this.pipeCallerAudioToStt(track, sttSession, state, bargeIn).catch((err) =>
           this.logger.error(`Caller audio pipe failed: ${err.message}`),
         );
-        // The caller's audio track only appears once they've actually
-        // answered, so this is our signal to open the call — exactly once,
-        // even if more audio tracks subscribe later.
-        if (!greeted) {
-          greeted = true;
-          enqueue(
-            () => this.speakOpeningLine(openingLine, history, recordTurn, state, ttsSession, audioSource, languageCode),
-            'Opening line',
-          );
-        }
       }
     });
 
@@ -222,6 +222,21 @@ export class VoiceAgentService {
       new TrackPublishOptions({ source: TrackSource.SOURCE_MICROPHONE }),
     );
     this.logger.log(`Sneha joined room "${roomName}"`);
+    state.endCall = () => {
+      room.disconnect().catch((err) => this.logger.error(`Room disconnect failed: ${err.message}`));
+    };
+
+    // The caller's audio track appears as soon as the dial tone starts, not when
+    // they answer — so opening on track subscription made Sneha greet an empty,
+    // ringing line. Open only once the call is really answered.
+    void answered.then(() => {
+      state.answered = true;
+      this.logger.log('Call answered — opening the conversation');
+      enqueue(
+        () => this.speakOpeningLine(openingLine, history, recordTurn, state, ttsSession, audioSource, languageCode),
+        'Opening line',
+      );
+    });
 
     await ended;
     if (state.debounce) clearTimeout(state.debounce);
@@ -234,11 +249,14 @@ export class VoiceAgentService {
   private async pipeCallerAudioToStt(
     track: RemoteTrack,
     sttSession: GnaniSttSession,
+    state: CallState,
     onSustainedSpeech: () => void,
   ): Promise<void> {
     const stream = new AudioStream(track, { sampleRate: SAMPLE_RATE, numChannels: 1, frameSizeMs: 32 });
     let loudFrames = 0;
     for await (const frame of stream) {
+      // Ringback/dial-tone audio before pickup must not reach STT or barge-in.
+      if (!state.answered) continue;
       const buf = Buffer.from(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
       sttSession.sendFrame(buf);
 
@@ -296,7 +314,24 @@ export class VoiceAgentService {
 
     history.push({ role: 'user', content: userText });
     recordTurn('user', userText);
-    const reply = await this.llmService.reply(history);
+    let reply: string;
+    try {
+      reply = await this.llmService.reply(history);
+      state.llmFailures = 0;
+    } catch (err) {
+      state.llmFailures += 1;
+      this.logger.error(`LLM reply failed (${state.llmFailures} in a row): ${(err as Error).message}`);
+      // Never leave the caller in dead air: ask them to repeat once, and if the
+      // model is still unavailable, apologise and end the call.
+      const giveUp = state.llmFailures >= 2;
+      const fallback = giveUp
+        ? 'Maaf kijiye, abhi hamare system mein thodi dikkat aa rahi hai. Main aapko thodi der mein dobara call karti hoon. Dhanyavaad.'
+        : 'Maaf kijiye, awaaz thodi clear nahi aayi. Kya aap ek baar phir bolenge?';
+      recordTurn('agent', fallback);
+      await this.speak(fallback, state, ttsSession, audioSource, languageCode);
+      if (giveUp) state.endCall();
+      return;
+    }
 
     // The caller kept talking while the LLM was thinking — this reply answers
     // an outdated version of what they said. Drop it; the newer transcript
