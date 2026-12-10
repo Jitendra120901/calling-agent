@@ -41,8 +41,14 @@ export class GnaniLlmService {
     this.apiKey = this.config.getOrThrow<string>('GNANI_API_KEY');
   }
 
-  createConversation(): ChatMessage[] {
-    return [{ role: 'system', content: PRIYA_SYSTEM_PROMPT }];
+  createConversation(contactName?: string | null): ChatMessage[] {
+    const name = contactName?.trim();
+    const NL = String.fromCharCode(10);
+    const header = NL + NL + '## The person you are calling' + NL + NL;
+    const context = name
+      ? header + `The contact's name is ${name}. Your first line, already spoken, asked whether you are speaking with ${name} ji.`
+      : header + "You do not know the contact's name; do not ask for it up front and do not invent one.";
+    return [{ role: 'system', content: PRIYA_SYSTEM_PROMPT + context }];
   }
 
   async reply(history: ChatMessage[]): Promise<string> {

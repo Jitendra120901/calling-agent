@@ -61,7 +61,7 @@ export class CallDispatchProcessor extends WorkerHost {
     const roomName = `call-${call.id}`;
 
     try {
-      const result = await this.outboundCall.placeCall(call.contact.phoneNumber, roomName);
+      const result = await this.outboundCall.placeCall(call.contact.phoneNumber, roomName, call.contact.name);
 
       call.providerCallId = roomName;
       call.transcript = result.transcript;

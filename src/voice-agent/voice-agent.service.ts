@@ -28,20 +28,32 @@ const DEFAULT_VOICE = 'Lakshmidevi';
 // before replying — people pause mid-thought, and answering the first half
 // of a sentence feels like being talked over.
 const TURN_DELAY_MS = 800;
-// Energy-based "caller is talking over Priya" detector (16-bit PCM RMS).
+// Energy-based "caller is talking over Sneha" detector (16-bit PCM RMS).
 // Phone-line noise sits well below this; normal speech well above.
 const LOUD_RMS_THRESHOLD = 700;
 const LOUD_FRAMES_TO_INTERRUPT = 8; // 8 x 32ms frames ≈ 250ms of sustained speech
 const PLAYOUT_WAIT_TIMEOUT_MS = 15000;
 
-// Matches the opening line given in PRIYA_SYSTEM_PROMPT. Spoken directly
-// (bypassing the LLM) the moment the caller's audio track goes live, so the
-// call opens with Priya's introduction instead of silence. Without this, the
-// callee hears nothing, says "Hello?" one or more times, and each one was
-// being treated as a fresh turn — producing near-identical restatements of
-// her introduction that sounded like a repeating loop.
-const OPENING_LINE =
-  'Namaste, main Priya bol rahi hoon, SpeciGo se baat kar rahi hoon. Kya main aapse do minute baat kar sakti hoon apne lab ke baare mein.';
+// The call's first line is spoken directly (bypassing the LLM) the moment the
+// caller's audio track goes live. Without it the callee hears silence, says
+// "Hello?" repeatedly, and each one was treated as a fresh turn.
+// With a known contact name the call opens by confirming who answered; the
+// LLM then handles the introduction once they confirm.
+function buildOpeningLine(contactName?: string | null): string {
+  const name = contactName
+    ?.trim()
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+  return name
+    ? `Namaste, kya meri baat ${name} ji se ho rahi hai?`
+    : 'Namaste, main Sneha bol rahi hoon, SpeciGo Lab se. Kya main aapse do minute baat kar sakti hoon aapke lab ke baare mein?';
+}
+
+// A bare "hello?" during the opening line is just the callee greeting back —
+// not an answer — so it must not trigger a reply. Anything else (e.g. "haan")
+// is a real answer and is kept, to be handled right after the opening.
+const GREETING_ONLY = /^(hello+|hallo|helo|hi|hey|namaste|namaskar|हेलो|हैलो|हेल्लो|नमस्ते|नमस्कार)[\s?.!,।]*$/i;
 
 // Display shape for the dashboard's call transcript viewer (public/app.js
 // renderTranscript) — role values must be 'agent'/'user' (not the LLM
@@ -60,9 +72,9 @@ type RecordTurn = (role: 'agent' | 'user', message: string) => void;
 
 /** Mutable per-call conversation state shared by the audio/STT/turn handlers. */
 interface CallState {
-  // True from when Priya starts speaking until her audio has actually played out.
+  // True from when Sneha starts speaking until her audio has actually played out.
   speaking: boolean;
-  // Set when the caller talks over Priya; makes speak() stop and drain.
+  // Set when the caller talks over Sneha; makes speak() stop and drain.
   interrupted: boolean;
   // The previous reply was cut off — the LLM should know the caller didn't hear all of it.
   lastReplyInterrupted: boolean;
@@ -76,12 +88,12 @@ interface CallState {
 }
 
 /**
- * Joins a LiveKit room as "Priya" and runs the conversation loop for the
- * call's lifetime: caller audio -> Gnani STT -> Gnani LLM (Priya persona) ->
- * Gnani TTS -> published back into the room as Priya's voice.
+ * Joins a LiveKit room as "Sneha" and runs the conversation loop for the
+ * call's lifetime: caller audio -> Gnani STT -> Gnani LLM (Sneha persona) ->
+ * Gnani TTS -> published back into the room as Sneha's voice.
  *
  * Turn-taking: replies wait TURN_DELAY_MS for the caller to finish, drop if
- * the caller keeps talking, and Priya stops mid-sentence when interrupted.
+ * the caller keeps talking, and Sneha stops mid-sentence when interrupted.
  */
 @Injectable()
 export class VoiceAgentService {
@@ -100,11 +112,17 @@ export class VoiceAgentService {
    * from whatever triggers a call (a test script today; the dispatch
    * pipeline once Plivo/SIP wiring exists).
    */
-  async joinCall(roomName: string, languageCode = 'hi-IN', voice = DEFAULT_VOICE): Promise<JoinCallResult> {
+  async joinCall(
+    roomName: string,
+    languageCode = 'hi-IN',
+    voice = DEFAULT_VOICE,
+    contactName?: string | null,
+  ): Promise<JoinCallResult> {
     const token = await this.tokenService.createAgentToken(roomName, 'priya');
     const liveKitUrl = this.config.getOrThrow<string>('LIVEKIT_URL');
 
-    const history: ChatMessage[] = this.llmService.createConversation();
+    const history: ChatMessage[] = this.llmService.createConversation(contactName);
+    const openingLine = buildOpeningLine(contactName);
     const startedAtMs = Date.now();
     const transcript: TranscriptTurn[] = [];
     const recordTurn: RecordTurn = (role, message) => {
@@ -140,15 +158,13 @@ export class VoiceAgentService {
       if (!state.speaking || state.interrupted || state.opening) return;
       state.interrupted = true;
       audioSource.clearQueue();
-      this.logger.log('Caller interrupted Priya — stopping playback');
+      this.logger.log('Caller interrupted Sneha — stopping playback');
     };
 
     const sttSession = await this.sttService.startSession(languageCode, (t) => {
       const text = t.text.trim();
       if (!text) return;
-      // Short utterances during the opening line are just the callee's own
-      // "hello?" — not a real answer, and replying to them restarts the intro.
-      if (state.opening && text.split(/\s+/).length <= 3) return;
+      if (state.opening && GREETING_ONLY.test(text)) return;
 
       bargeIn();
       if (!t.isFinal) return;
@@ -177,7 +193,7 @@ export class VoiceAgentService {
         if (!greeted) {
           greeted = true;
           enqueue(
-            () => this.speakOpeningLine(history, recordTurn, state, ttsSession, audioSource, languageCode),
+            () => this.speakOpeningLine(openingLine, history, recordTurn, state, ttsSession, audioSource, languageCode),
             'Opening line',
           );
         }
@@ -185,7 +201,7 @@ export class VoiceAgentService {
     });
 
     // A LiveKit room doesn't close itself just because the SIP participant
-    // (the caller) hangs up — other participants (Priya) stay connected
+    // (the caller) hangs up — other participants (Sneha) stay connected
     // until the room is explicitly closed or an idle-room timeout elsewhere
     // eventually kicks in. Without this, joinCall() never resolves after a
     // real call ends, leaving the Call row stuck on DISPATCHING/COMPLETED
@@ -205,7 +221,7 @@ export class VoiceAgentService {
       localTrack,
       new TrackPublishOptions({ source: TrackSource.SOURCE_MICROPHONE }),
     );
-    this.logger.log(`Priya joined room "${roomName}"`);
+    this.logger.log(`Sneha joined room "${roomName}"`);
 
     await ended;
     if (state.debounce) clearTimeout(state.debounce);
@@ -238,6 +254,7 @@ export class VoiceAgentService {
   }
 
   private async speakOpeningLine(
+    line: string,
     history: ChatMessage[],
     recordTurn: RecordTurn,
     state: CallState,
@@ -245,12 +262,12 @@ export class VoiceAgentService {
     audioSource: AudioSource,
     languageCode: string,
   ): Promise<void> {
-    history.push({ role: 'assistant', content: OPENING_LINE });
-    recordTurn('agent', OPENING_LINE);
-    this.logger.log(`Priya (opening): ${OPENING_LINE}`);
+    history.push({ role: 'assistant', content: line });
+    recordTurn('agent', line);
+    this.logger.log(`Sneha (opening): ${line}`);
     state.opening = true;
     try {
-      await this.speak(OPENING_LINE, state, ttsSession, audioSource, languageCode);
+      await this.speak(line, state, ttsSession, audioSource, languageCode);
     } finally {
       state.opening = false;
     }
@@ -291,7 +308,7 @@ export class VoiceAgentService {
 
     history.push({ role: 'assistant', content: reply });
     recordTurn('agent', reply);
-    this.logger.log(`Priya: ${reply}`);
+    this.logger.log(`Sneha: ${reply}`);
     await this.speak(reply, state, ttsSession, audioSource, languageCode);
   }
 
@@ -300,7 +317,7 @@ export class VoiceAgentService {
    * which Gnani requires before the next request) if the caller interrupts,
    * and only reports done once the audio has actually finished playing out —
    * captureFrame() returns well before that, which would otherwise make the
-   * barge-in detector think Priya had gone quiet while she was still talking.
+   * barge-in detector think Sneha had gone quiet while she was still talking.
    */
   private async speak(
     text: string,

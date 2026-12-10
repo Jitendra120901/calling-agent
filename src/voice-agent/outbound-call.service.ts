@@ -12,7 +12,7 @@ export interface OutboundCallResult {
 
 /**
  * Places one real outbound call: dials out over the Plivo SIP trunk while
- * Priya (VoiceAgentService) sits in the same LiveKit room waiting for the
+ * Sneha (VoiceAgentService) sits in the same LiveKit room waiting for the
  * caller's audio to go live. Keeps telephony concerns (dialing, answer/
  * no-answer/busy, room cleanup) separate from the conversation loop itself.
  */
@@ -35,13 +35,13 @@ export class OutboundCallService {
     this.roomService = new RoomServiceClient(httpUrl, apiKey, apiSecret);
   }
 
-  async placeCall(toNumber: string, roomName: string): Promise<OutboundCallResult> {
+  async placeCall(toNumber: string, roomName: string, contactName?: string | null): Promise<OutboundCallResult> {
     const trunkId = this.config.getOrThrow<string>('PLIVO_OUTBOUND_TRUNK_ID');
     const fromNumber = this.config.getOrThrow<string>('PLIVO_FROM_NUMBER');
     const startedAtMs = Date.now();
 
-    const joinCallPromise = this.voiceAgent.joinCall(roomName);
-    // Give Priya a moment to connect and warm up her STT/TTS sessions before
+    const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName);
+    // Give Sneha a moment to connect and warm up her STT/TTS sessions before
     // the SIP leg actually rings — otherwise she can miss the first moment
     // of audio once the callee answers.
     await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -59,7 +59,7 @@ export class OutboundCallService {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown SIP dial error';
       this.logger.warn(`Call to ${toNumber} was not answered: ${message}`);
-      // Nobody ever joined Priya's room — force her out of it rather than
+      // Nobody ever joined Sneha's room — force her out of it rather than
       // leaving her waiting there for the caller's audio track forever.
       await this.roomService.deleteRoom(roomName).catch(() => {});
       const result = await joinCallPromise.catch(() => ({ transcript: [] as TranscriptTurn[] }));

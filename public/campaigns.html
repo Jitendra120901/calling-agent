@@ -44,7 +44,7 @@
         <input id="campaignName" placeholder="Campaign name" required />
         <button type="submit">Create Campaign</button>
       </form>
-      <div class="hint">Calls are made by Priya (Hindi AI voice agent) from the verified business number.</div>
+      <div class="hint">Calls are made by Sneha (Hindi AI voice agent) from the verified business number.</div>
     </div>
 
     <div class="panel" style="margin-top:18px; animation-delay:.08s">
@@ -86,7 +86,7 @@ async function loadCampaigns() {
       if (c.status === 'running') runningIds.push(c.id);
       row.innerHTML = `
         <td>${escapeHtml(c.name)}</td>
-        <td class="muted">Priya · Lakshmidevi</td>
+        <td class="muted">Sneha · Lakshmidevi</td>
         <td><span class="badge ${c.status}">${escapeHtml(c.status)}</span> <span class="muted" id="progress-${c.id}"></span></td>
         <td>
           <div class="row-actions">
