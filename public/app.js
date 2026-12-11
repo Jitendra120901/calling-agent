@@ -263,6 +263,7 @@ function renderDataChips(call) {
 const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>';
 const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>';
 const ICON_CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+const ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const ICON_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>';
 
 function formatDuration(secs) {
@@ -327,11 +328,63 @@ function openCallModal(call) {
     ${call.summary ? `<div class="call-summary">${escapeHtml(call.summary)}</div>` : ''}
     ${dataChips ? `<div class="stat-chip-row" style="margin-bottom:16px">${dataChips}</div>` : ''}
     ${Array.isArray(call.transcript) && call.transcript.length ? `
-      <div class="transcript-heading">${ICON_CHAT}<span>Conversation</span></div>
+      <div class="transcript-heading">${ICON_CHAT}<span>Conversation</span>
+        <button type="button" class="copy-chat-btn" id="copyChatBtn" title="Copy the whole conversation">${ICON_COPY}<span>Copy chat</span></button>
+      </div>
       <div class="transcript">${renderTranscript(call.transcript)}</div>
     ` : ''}
     ${call.conversationId ? `<div class="conversation-id-tag" title="${escapeHtml(call.conversationId)}">ID: ${escapeHtml(call.conversationId)}</div>` : ''}
   `;
 
+  const copyBtn = document.getElementById('copyChatBtn');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      const ok = await copyText(transcriptAsText(call));
+      const label = copyBtn.querySelector('span');
+      label.textContent = ok ? 'Copied ✓' : 'Copy failed';
+      copyBtn.classList.toggle('copied', ok);
+      setTimeout(() => {
+        label.textContent = 'Copy chat';
+        copyBtn.classList.remove('copied');
+      }, 2000);
+    });
+  }
+
   document.getElementById('callPanel').classList.add('open');
+}
+
+// The whole conversation as plain text: one line per turn, with the time in the call.
+function transcriptAsText(call) {
+  const header = `Conversation with ${call.contact?.name ? call.contact.name + ' ' : ''}${call.contact?.phoneNumber || ''}`.trim();
+  const lines = (call.transcript || [])
+    .filter((turn) => turn.message)
+    .map((turn) => {
+      const who = turn.role === 'agent' ? 'Agent' : 'Customer';
+      const time = formatTurnTime(turn.time_in_call_secs);
+      return `${who}${time ? ` (${time})` : ''}: ${turn.message}`;
+    });
+  return [header, '', ...lines].join('\n');
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Clipboard API can be unavailable or blocked; fall back to a hidden textarea.
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
 }
