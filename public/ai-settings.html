@@ -109,9 +109,13 @@ function render() {
         : p.source === 'server'
           ? "Using the server's built-in key" + (p.agentId ? ' · Agent ' + escapeHtml(p.agentId) : '')
           : 'No key yet';
-      const missing = !p.usable && p.missing.length
-        ? `<div class="ai-msg info" style="display:block">Also needs a connected ${escapeHtml(p.missing.join(' and '))} key.</div>`
-        : '';
+      // "Missing" can be this card's own key (just paste it below) or another provider this one relies on.
+      const needsOther = p.missing.filter((m) => m !== p.label);
+      const missing = p.usable
+        ? ''
+        : needsOther.length
+          ? `<div class="ai-msg info" style="display:block">Also needs a connected ${escapeHtml(needsOther.join(' and '))} key, because ${escapeHtml(p.label)} only provides the voice.</div>`
+          : `<div class="ai-msg info" style="display:block">Not connected yet. ${p.needsAgentId ? 'Paste the API key and the agent ID below,' : 'Paste the API key below,'} then click Test &amp; connect.</div>`;
       return `<div class="ai-card ${isActive ? 'is-active' : ''}" data-provider="${p.provider}">
         <h3>${escapeHtml(p.label)} ${status} ${isActive ? '<span class="ai-pill use">In use for calls</span>' : ''}</h3>
         <div class="covers">${escapeHtml(p.covers)}</div>
