@@ -461,7 +461,10 @@ export class VoiceAgentService {
     // The model marks its closing line with [[END]]; the caller saying goodbye also ends the call.
     const wantsToEnd = reply.includes('[[END]]') || CALLER_LEAVING.test(userText);
     const demoAgreed = reply.includes('[[LEAD]]');
-    reply = reply.replace(/\s*\[\[(END|LEAD)\]\]\s*/g, ' ').trim();
+    reply = reply
+      .replace(/\s*\[\[(END|LEAD)\]\]\s*/g, ' ')
+      .replace(/\s+([।.?!,])/g, '$1') // no stray space before punctuation where a marker sat
+      .trim();
 
     history.push({ role: 'assistant', content: reply });
     recordTurn('agent', reply);
