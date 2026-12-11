@@ -13,7 +13,8 @@ import {
   type RemoteTrack,
 } from '@livekit/rtc-node';
 import { GnaniSttService, type GnaniSttSession } from './gnani-stt.service';
-import { GnaniTtsService, type GnaniTtsSession } from './gnani-tts.service';
+import { GnaniTtsService } from './gnani-tts.service';
+import { ElevenLabsTtsService } from './elevenlabs-tts.service';
 import { GnaniLlmService, type ChatMessage } from './gnani-llm.service';
 import { LiveKitTokenService } from './livekit-token.service';
 
@@ -68,6 +69,48 @@ export interface JoinCallResult {
   transcript: TranscriptTurn[];
 }
 
+/** Provider-neutral voice: yields raw 16-bit mono 16kHz PCM per utterance. */
+interface TtsSession {
+  synthesize(text: string, languageCode: string): AsyncGenerator<Buffer>;
+  close(): void;
+}
+
+/**
+ * Uses the primary voice, and if it fails before producing any audio (bad key,
+ * exhausted quota, outage) quietly falls back to the secondary so the caller
+ * never gets dead air.
+ */
+class FallbackTtsSession implements TtsSession {
+  private secondary: TtsSession | null = null;
+
+  constructor(
+    private readonly primary: TtsSession,
+    private readonly openSecondary: () => Promise<TtsSession>,
+    private readonly log: Logger,
+  ) {}
+
+  async *synthesize(text: string, languageCode: string): AsyncGenerator<Buffer> {
+    let produced = false;
+    try {
+      for await (const chunk of this.primary.synthesize(text, languageCode)) {
+        produced = true;
+        yield chunk;
+      }
+      return;
+    } catch (err) {
+      if (produced) throw err;
+      this.log.warn(`Primary voice failed (${(err as Error).message}); using backup voice`);
+    }
+    this.secondary ??= await this.openSecondary();
+    yield* this.secondary.synthesize(text, languageCode);
+  }
+
+  close(): void {
+    this.primary.close();
+    this.secondary?.close();
+  }
+}
+
 type RecordTurn = (role: 'agent' | 'user', message: string) => void;
 
 /** Mutable per-call conversation state shared by the audio/STT/turn handlers. */
@@ -112,6 +155,7 @@ export class VoiceAgentService {
     private readonly tokenService: LiveKitTokenService,
     private readonly sttService: GnaniSttService,
     private readonly ttsService: GnaniTtsService,
+    private readonly elevenLabsTts: ElevenLabsTtsService,
     private readonly llmService: GnaniLlmService,
   ) {}
 
@@ -161,7 +205,7 @@ export class VoiceAgentService {
     // request at a time per session. Closes over this call's own queue, not
     // shared instance state — required for concurrent calls not to interfere.
     let turnQueue: Promise<void> = Promise.resolve();
-    let ttsSession!: GnaniTtsSession;
+    let ttsSession!: TtsSession;
 
     const enqueue = (task: () => Promise<void>, label: string) => {
       turnQueue = turnQueue.then(task).catch((err) => this.logger.error(`${label} failed: ${err.message}`));
@@ -193,7 +237,7 @@ export class VoiceAgentService {
         enqueue(() => this.handleTurn(fullText, history, recordTurn, state, ttsSession, audioSource, languageCode), 'Turn');
       }, TURN_DELAY_MS);
     });
-    ttsSession = await this.ttsService.startSession(voice);
+    ttsSession = await this.openTts(voice);
 
     const room = new Room();
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
@@ -250,6 +294,13 @@ export class VoiceAgentService {
     return { transcript };
   }
 
+  /** ElevenLabs by default (TTS_PROVIDER=gnani to force Gnani), with Gnani as backup. */
+  private async openTts(gnaniVoice: string): Promise<TtsSession> {
+    const gnani = () => this.ttsService.startSession(gnaniVoice);
+    if (this.config.get<string>('TTS_PROVIDER') === 'gnani') return gnani();
+    return new FallbackTtsSession(await this.elevenLabsTts.startSession(), gnani, this.logger);
+  }
+
   private async pipeCallerAudioToStt(
     track: RemoteTrack,
     sttSession: GnaniSttSession,
@@ -281,7 +332,7 @@ export class VoiceAgentService {
     history: ChatMessage[],
     recordTurn: RecordTurn,
     state: CallState,
-    ttsSession: GnaniTtsSession,
+    ttsSession: TtsSession,
     audioSource: AudioSource,
     languageCode: string,
   ): Promise<void> {
@@ -301,7 +352,7 @@ export class VoiceAgentService {
     history: ChatMessage[],
     recordTurn: RecordTurn,
     state: CallState,
-    ttsSession: GnaniTtsSession,
+    ttsSession: TtsSession,
     audioSource: AudioSource,
     languageCode: string,
   ): Promise<void> {
@@ -363,7 +414,7 @@ export class VoiceAgentService {
   private async speak(
     text: string,
     state: CallState,
-    ttsSession: GnaniTtsSession,
+    ttsSession: TtsSession,
     audioSource: AudioSource,
     languageCode: string,
   ): Promise<void> {
