@@ -110,11 +110,11 @@ export class GnaniTtsService {
   private readonly apiKey: string;
 
   constructor(private readonly config: ConfigService) {
-    this.apiKey = this.config.getOrThrow<string>('GNANI_API_KEY');
+    this.apiKey = this.config.get<string>('GNANI_API_KEY') ?? '';
   }
 
-  async startSession(voice: string): Promise<GnaniTtsSession> {
-    const session = new GnaniTtsSession(this.apiKey, voice);
+  async startSession(voice: string, apiKey?: string): Promise<GnaniTtsSession> {
+    const session = new GnaniTtsSession(apiKey || this.apiKey, voice);
     await session.connect();
     return session;
   }

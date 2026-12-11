@@ -17,7 +17,7 @@ import { GnaniTtsService } from './gnani-tts.service';
 import { ElevenLabsTtsService } from './elevenlabs-tts.service';
 import { SarvamSttService } from './sarvam-stt.service';
 import { SarvamTtsService } from './sarvam-tts.service';
-import { resolveAiProviders, type TtsProvider } from './ai-provider';
+import { resolveAiProviders, type AiKeys, type AiRuntime, type TtsProvider } from './ai-provider';
 import { GnaniLlmService, type ChatMessage } from './gnani-llm.service';
 import { LiveKitTokenService } from './livekit-token.service';
 
@@ -172,6 +172,8 @@ interface CallState {
   replayAck: (text: string) => void;
   // Timing diagnostics: when the caller was last audibly speaking.
   lastVoiceAt: number;
+  // Which AI this call runs on and the keys to use (saved from the website, else the server's).
+  ai: AiRuntime;
 }
 
 /**
@@ -210,6 +212,7 @@ export class VoiceAgentService {
     // Resolves when the callee picks up; Sneha only speaks and listens after that.
     answered: Promise<void> = Promise.resolve(),
     hooks: { onDemoRequested?: (transcript: TranscriptTurn[]) => void } = {},
+    aiRuntime?: AiRuntime,
   ): Promise<JoinCallResult> {
     const token = await this.tokenService.createAgentToken(roomName, 'priya');
     const liveKitUrl = this.config.getOrThrow<string>('LIVEKIT_URL');
@@ -238,6 +241,7 @@ export class VoiceAgentService {
       deferredAck: '',
       replayAck: () => {},
       lastVoiceAt: 0,
+      ai: aiRuntime ?? { providers: resolveAiProviders((k) => this.config.get<string>(k)), keys: {} },
     };
 
     const audioSource = new AudioSource(SAMPLE_RATE, 1);
@@ -261,7 +265,7 @@ export class VoiceAgentService {
       this.logger.log('Caller interrupted Sneha — stopping playback');
     };
 
-    const providers = resolveAiProviders((k) => this.config.get<string>(k));
+    const { providers, keys } = state.ai;
     this.logger.log(`AI provider: ${providers.name} (listening ${providers.stt}, replies ${providers.llm}, voice ${providers.tts})`);
     const startStt = providers.stt === 'sarvam' ? this.sarvamStt : this.sttService;
     const sttSession: SttSession = await startStt.startSession(languageCode, (t) => {
@@ -290,8 +294,8 @@ export class VoiceAgentService {
         state.debounce = null;
         enqueue(() => this.handleTurn(fullText, history, recordTurn, state, ttsSession, audioSource, languageCode), 'Turn');
       }, TURN_DELAY_MS);
-    });
-    ttsSession = await this.openTts(providers.tts, voice);
+    }, keys[providers.stt]);
+    ttsSession = await this.openTts(providers.tts, voice, keys);
     state.onDemo = hooks.onDemoRequested ? () => hooks.onDemoRequested!([...transcript]) : null;
     state.replayAck = (text: string) => {
       this.logger.log(`Heard "${text}" (nod given while she was finishing a question)`);
@@ -355,11 +359,11 @@ export class VoiceAgentService {
   }
 
   /** The chosen voice, with a different provider as backup so a failure never means silence. */
-  private async openTts(provider: TtsProvider, gnaniVoice: string): Promise<TtsSession> {
-    const gnani = () => this.ttsService.startSession(gnaniVoice);
-    const elevenLabs = () => this.elevenLabsTts.startSession();
+  private async openTts(provider: TtsProvider, gnaniVoice: string, keys: AiKeys): Promise<TtsSession> {
+    const gnani = () => this.ttsService.startSession(gnaniVoice, keys.gnani);
+    const elevenLabs = () => this.elevenLabsTts.startSession(keys.elevenlabs);
     if (provider === 'gnani') return gnani();
-    if (provider === 'sarvam') return new FallbackTtsSession(await this.sarvamTts.startSession(), elevenLabs, this.logger);
+    if (provider === 'sarvam') return new FallbackTtsSession(await this.sarvamTts.startSession('hi-IN', keys.sarvam), elevenLabs, this.logger);
     return new FallbackTtsSession(await elevenLabs(), gnani, this.logger);
   }
 
@@ -435,7 +439,7 @@ export class VoiceAgentService {
     recordTurn('user', userText);
     let reply: string;
     try {
-      reply = await this.llmService.reply(history);
+      reply = await this.llmService.reply(history, state.ai);
       state.llmFailures = 0;
     } catch (err) {
       state.llmFailures += 1;

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Settings — Specigo Voice</title>
+<link rel="icon" href="/favicon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<div class="topbar-accent"></div>
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-mark"><img src="/brand-icon.png" alt="" /></div>
+      <div><div class="name">Specigo Voice</div><div class="sub">Calling Agent</div></div>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg><span class="label">Dashboard</span></a>
+      <a href="/contacts.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg><span class="label">Contacts</span></a>
+      <a href="/campaigns.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 6v8"/></svg><span class="label">Campaigns</span></a>
+      <a href="/calls.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg><span class="label">Calls</span></a>
+      <a href="/ai-settings.html" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8L19 15z"/></svg>AI Settings</a>
+    </nav>
+    <div class="sidebar-footer"></div>
+  </aside>
+
+  <main class="main">
+    <div class="main-content">
+    <div class="topbar">
+      <h1>AI Settings</h1>
+      <div class="sub">Choose which AI makes your calls. Add its API key and we test it with a small real request before saving.</div>
+    </div>
+
+    <div id="errorBanner" class="error-banner"></div>
+
+    <div class="panel panel-accent-primary">
+      <div class="panel-head"><h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8L19 15z"/></svg></span>AI used for calls</h2></div>
+      <div id="activeSummary" class="ai-active">Loading…</div>
+      <div class="hint">Changes apply to the next call that is dialed. No restart needed.</div>
+    </div>
+
+    <div id="aiCards" class="ai-cards"></div>
+    </div>
+  </main>
+</div>
+
+<style>
+.ai-active { font-size: 15px; color: var(--title); font-weight: 600; padding: 4px 2px 8px; }
+.ai-active small { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ai-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-top: 18px; }
+.ai-card { background: var(--panel); border-radius: 18px; padding: 22px; box-shadow: var(--shadow, 0 6px 24px rgba(16,24,40,.06)); border: 2px solid transparent; display: flex; flex-direction: column; gap: 12px; }
+.ai-card.is-active { border-color: var(--primary); }
+.ai-card h3 { margin: 0; font-size: 17px; color: var(--title); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-card .covers { font-size: 12.5px; color: var(--muted); margin-top: -6px; }
+.ai-pill { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; letter-spacing: .02em; }
+.ai-pill.on { background: #d3f9d8; color: #1a7f37; }
+.ai-pill.off { background: #eef2f4; color: var(--muted); }
+.ai-pill.use { background: var(--primary-light); color: var(--primary-dark); }
+.ai-key-line { font-size: 12.5px; color: var(--text); }
+.ai-card input[type="password"], .ai-card input[type="text"] { width: 100%; box-sizing: border-box; flex: 0 0 auto; height: auto; }
+.ai-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ai-check { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text); }
+.ai-check input { width: auto; }
+.ai-msg { font-size: 12.5px; line-height: 1.45; padding: 9px 12px; border-radius: 10px; display: none; }
+.ai-msg.ok { display: block; background: #e3f8e6; color: #1a7f37; }
+.ai-msg.bad { display: block; background: var(--danger-bg); color: var(--danger-text); }
+.ai-msg.info { display: block; background: var(--warn-bg); color: var(--warn-text); }
+.ai-note { font-size: 12px; color: var(--muted); }
+</style>
+
+<script src="/app.js"></script>
+<script>
+requireAuth();
+mountUserFooter();
+
+const PROVIDER_HELP = {
+  sarvam: 'Get a key at indus.sarvam.ai/key-management.',
+  gnani: 'Get a key in your Gnani dashboard under API Keys (it needs STT, TTS and LLM access).',
+  elevenlabs: 'Get a key at elevenlabs.io under API Keys (allow text-to-speech).',
+};
+let state = null;
+
+function render() {
+  const active = state.providers.find((p) => p.provider === state.active);
+  document.getElementById('activeSummary').innerHTML =
+    active
+      ? `${escapeHtml(active.label)}<small>${escapeHtml(active.covers)}</small>`
+      : 'Not set';
+
+  document.getElementById('aiCards').innerHTML = state.providers
+    .map((p) => {
+      const isActive = p.provider === state.active;
+      const status = p.connected
+        ? `<span class="ai-pill on">Connected</span>`
+        : `<span class="ai-pill off">Not connected</span>`;
+      const keyLine = p.source === 'saved'
+        ? `Saved key ${escapeHtml(p.keyHint || '')}`
+        : p.source === 'server'
+          ? "Using the server's built-in key"
+          : 'No key yet';
+      const missing = !p.usable && p.missing.length
+        ? `<div class="ai-msg info" style="display:block">Also needs a connected ${escapeHtml(p.missing.join(' and '))} key.</div>`
+        : '';
+      return `<div class="ai-card ${isActive ? 'is-active' : ''}" data-provider="${p.provider}">
+        <h3>${escapeHtml(p.label)} ${status} ${isActive ? '<span class="ai-pill use">In use for calls</span>' : ''}</h3>
+        <div class="covers">${escapeHtml(p.covers)}</div>
+        <div class="ai-key-line">${keyLine}</div>
+        <input type="password" autocomplete="off" spellcheck="false" placeholder="Paste ${escapeHtml(p.label)} API key" data-key />
+        <div class="ai-note">${escapeHtml(PROVIDER_HELP[p.provider])}</div>
+        <label class="ai-check"><input type="checkbox" data-activate ${isActive ? '' : 'checked'} /> Use it for calls after connecting</label>
+        <div class="ai-row">
+          <button type="button" data-action="connect">Test &amp; connect</button>
+          ${p.usable && !isActive ? '<button type="button" class="secondary" data-action="activate">Use for calls</button>' : ''}
+          ${p.source === 'saved' ? '<button type="button" class="secondary danger-outline" data-action="remove">Remove saved key</button>' : ''}
+        </div>
+        ${missing}
+        <div class="ai-msg" data-msg></div>
+      </div>`;
+    })
+    .join('');
+}
+
+function showMsg(card, kind, text) {
+  const el = card.querySelector('[data-msg]');
+  el.className = 'ai-msg ' + kind;
+  el.textContent = text;
+}
+
+async function load() {
+  try {
+    state = await api('/ai-settings');
+    render();
+  } catch (err) {
+    showError('Failed to load AI settings: ' + err.message);
+  }
+}
+
+document.getElementById('aiCards').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-action]');
+  if (!btn) return;
+  const card = btn.closest('.ai-card');
+  const provider = card.dataset.provider;
+  const action = btn.dataset.action;
+  btn.disabled = true;
+  try {
+    if (action === 'connect') {
+      const apiKey = card.querySelector('[data-key]').value.trim();
+      if (!apiKey) { showMsg(card, 'bad', 'Paste the API key first.'); return; }
+      const makeActive = card.querySelector('[data-activate]').checked;
+      btn.textContent = 'Testing…';
+      const res = await api('/ai-settings/connect', { method: 'POST', body: JSON.stringify({ provider, apiKey, makeActive }) });
+      state = res;
+      render();
+      showMsg(document.querySelector(`[data-provider="${provider}"]`), 'ok', res.message + (makeActive ? ' It is now used for calls.' : ''));
+    } else if (action === 'activate') {
+      state = await api('/ai-settings/active', { method: 'POST', body: JSON.stringify({ provider }) });
+      render();
+      showMsg(document.querySelector(`[data-provider="${provider}"]`), 'ok', 'This AI is now used for calls.');
+    } else if (action === 'remove') {
+      const ok = await confirmAction({
+        title: 'Remove this saved key?',
+        subject: state.providers.find((p) => p.provider === provider).label,
+        details: ['The key is deleted from this app.', "Calls fall back to the server's built-in key if one exists."],
+        icon: 'warning',
+        confirmLabel: 'Remove key',
+      });
+      if (!ok) return;
+      state = await api(`/ai-settings/${provider}`, { method: 'DELETE' });
+      render();
+    }
+  } catch (err) {
+    showMsg(card, 'bad', err.message);
+  } finally {
+    btn.disabled = false;
+    if (action === 'connect') btn.textContent = 'Test & connect';
+  }
+});
+
+load();
+</script>
+</body>
+</html>

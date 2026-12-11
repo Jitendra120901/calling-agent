@@ -125,8 +125,8 @@ export class SarvamTtsService {
     this.speaker = this.config.get<string>('SARVAM_TTS_SPEAKER') ?? DEFAULT_SPEAKER;
   }
 
-  async startSession(languageCode = 'hi-IN'): Promise<SarvamTtsSession> {
-    const session = new SarvamTtsSession(this.apiKey, this.model, this.speaker);
+  async startSession(languageCode = 'hi-IN', apiKey?: string): Promise<SarvamTtsSession> {
+    const session = new SarvamTtsSession(apiKey || this.apiKey, this.model, this.speaker);
     await session.connect(languageCode);
     return session;
   }

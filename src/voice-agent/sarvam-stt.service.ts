@@ -98,8 +98,8 @@ export class SarvamSttService {
     this.model = this.config.get<string>('SARVAM_STT_MODEL') ?? 'saaras:v4';
   }
 
-  startSession(languageCode: string, onTranscript: (t: GnaniTranscript) => void): Promise<SarvamSttSession> {
-    const session = new SarvamSttSession(this.apiKey, this.model);
+  startSession(languageCode: string, onTranscript: (t: GnaniTranscript) => void, apiKey?: string): Promise<SarvamSttSession> {
+    const session = new SarvamSttSession(apiKey || this.apiKey, this.model);
     return session.connect(languageCode, onTranscript).then(() => session);
   }
 }

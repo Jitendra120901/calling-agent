@@ -1,6 +1,6 @@
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { resolveAiProviders } from './ai-provider';
+import { resolveAiProviders, type AiRuntime } from './ai-provider';
 import { PRIYA_SYSTEM_PROMPT } from './priya-prompt';
 
 // English words the model sometimes leaves in Latin letters inside a Hindi
@@ -149,7 +149,7 @@ export class GnaniLlmService {
   private readonly apiKey: string;
 
   constructor(private readonly config: ConfigService) {
-    this.apiKey = this.config.getOrThrow<string>('GNANI_API_KEY');
+    this.apiKey = this.config.get<string>('GNANI_API_KEY') ?? '';
   }
 
   createConversation(contactName?: string | null): ChatMessage[] {
@@ -162,7 +162,7 @@ export class GnaniLlmService {
     return [{ role: 'system', content: PRIYA_SYSTEM_PROMPT + context }];
   }
 
-  async reply(history: ChatMessage[]): Promise<string> {
+  async reply(history: ChatMessage[], runtime?: AiRuntime): Promise<string> {
     const lastUser = history[history.length - 1];
     if (lastUser?.role === 'user' && !englishOnlyRequested(history) && NOT_INTERESTED.test(lastUser.content)) {
       return NOT_INTERESTED_REPLY;
@@ -185,12 +185,15 @@ export class GnaniLlmService {
       last.content = last.content + ' [' + reminder + nextStepHint(history) + ']';
     }
 
-    const useSarvam = resolveAiProviders((k) => this.config.get<string>(k)).llm === 'sarvam';
+    const llmProvider = runtime?.providers.llm ?? resolveAiProviders((k) => this.config.get<string>(k)).llm;
+    const useSarvam = llmProvider === 'sarvam';
+    const sarvamKey = runtime?.keys.sarvam || this.config.get<string>('SARVAM_API_KEY') || '';
+    const gnaniKey = runtime?.keys.gnani || this.apiKey;
     const response = await fetch(useSarvam ? SARVAM_CHAT_URL : CHAT_COMPLETIONS_URL, {
       method: 'POST',
       headers: useSarvam
-        ? { 'Content-Type': 'application/json', 'api-subscription-key': this.config.get<string>('SARVAM_API_KEY') ?? '' }
-        : { 'Content-Type': 'application/json', 'X-API-Key-ID': this.apiKey },
+        ? { 'Content-Type': 'application/json', 'api-subscription-key': sarvamKey }
+        : { 'Content-Type': 'application/json', 'X-API-Key-ID': gnaniKey },
       body: JSON.stringify({
         model: useSarvam ? (this.config.get<string>('SARVAM_LLM_MODEL') ?? 'sarvam-105b-conversations') : 'evon-v3.5',
         messages,

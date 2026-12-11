@@ -38,8 +38,8 @@ export class PostCallService {
     private readonly leads: LeadsService,
   ) {}
 
-  async analyze(transcript: TranscriptTurn[]): Promise<CallOutcome | null> {
-    const apiKey = this.config.get<string>('SARVAM_API_KEY');
+  async analyze(transcript: TranscriptTurn[], sarvamKey?: string): Promise<CallOutcome | null> {
+    const apiKey = sarvamKey || this.config.get<string>('SARVAM_API_KEY');
     if (!apiKey || transcript.length < 3) return null;
 
     const text = transcript.map((t) => `${t.role}: ${t.message}`).join('\n');
@@ -93,8 +93,9 @@ export class PostCallService {
     call: { id: string; phoneNumber: string; contactName?: string | null },
     transcript: TranscriptTurn[],
     knownOutcome?: CallOutcome | null,
+    sarvamKey?: string,
   ): Promise<CallOutcome | null> {
-    const outcome = knownOutcome ?? (await this.analyze(transcript));
+    const outcome = knownOutcome ?? (await this.analyze(transcript, sarvamKey));
     const digits = (outcome?.callbackPhone || call.phoneNumber).replace(/\D/g, '');
     const phone = digits.length > 10 ? digits.slice(-10) : digits;
 

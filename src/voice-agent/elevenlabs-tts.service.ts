@@ -73,12 +73,12 @@ export class ElevenLabsTtsService {
   private readonly modelId: string;
 
   constructor(private readonly config: ConfigService) {
-    this.apiKey = this.config.getOrThrow<string>('ELEVENLABS_API_KEY');
+    this.apiKey = this.config.get<string>('ELEVENLABS_API_KEY') ?? '';
     this.voiceId = this.config.get<string>('ELEVENLABS_VOICE_ID') ?? DEFAULT_VOICE_ID;
     this.modelId = this.config.get<string>('ELEVENLABS_TTS_MODEL') ?? DEFAULT_MODEL;
   }
 
-  async startSession(): Promise<ElevenLabsTtsSession> {
-    return new ElevenLabsTtsSession(this.apiKey, this.voiceId, this.modelId);
+  async startSession(apiKey?: string): Promise<ElevenLabsTtsSession> {
+    return new ElevenLabsTtsSession(apiKey || this.apiKey, this.voiceId, this.modelId);
   }
 }

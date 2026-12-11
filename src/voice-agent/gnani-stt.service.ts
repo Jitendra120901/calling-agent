@@ -85,11 +85,11 @@ export class GnaniSttService {
   private readonly apiKey: string;
 
   constructor(private readonly config: ConfigService) {
-    this.apiKey = this.config.getOrThrow<string>('GNANI_API_KEY');
+    this.apiKey = this.config.get<string>('GNANI_API_KEY') ?? '';
   }
 
-  startSession(languageCode: string, onTranscript: (t: GnaniTranscript) => void): Promise<GnaniSttSession> {
-    const session = new GnaniSttSession(this.apiKey);
+  startSession(languageCode: string, onTranscript: (t: GnaniTranscript) => void, apiKey?: string): Promise<GnaniSttSession> {
+    const session = new GnaniSttSession(apiKey || this.apiKey);
     return session.connect(languageCode, onTranscript).then(() => session);
   }
 }

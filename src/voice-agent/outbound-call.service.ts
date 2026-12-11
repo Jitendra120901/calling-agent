@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RoomServiceClient, SipClient } from 'livekit-server-sdk';
+import type { AiRuntime } from './ai-provider';
 import { VoiceAgentService, type TranscriptTurn } from './voice-agent.service';
 
 export interface OutboundCallResult {
@@ -45,6 +46,7 @@ export class OutboundCallService {
     roomName: string,
     contactName?: string | null,
     hooks?: { onDemoRequested?: (transcript: TranscriptTurn[]) => void },
+    ai?: AiRuntime,
   ): Promise<OutboundCallResult> {
     const trunkId = this.config.getOrThrow<string>('PLIVO_OUTBOUND_TRUNK_ID');
     const fromNumber = this.config.getOrThrow<string>('PLIVO_FROM_NUMBER');
@@ -54,7 +56,7 @@ export class OutboundCallService {
     const answered = new Promise<void>((resolve) => {
       markAnswered = resolve;
     });
-    const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName, answered, hooks);
+    const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName, answered, hooks, ai);
     // Give Sneha a moment to connect and warm up her STT/TTS sessions before
     // the SIP leg actually rings — otherwise she can miss the first moment
     // of audio once the callee answers.

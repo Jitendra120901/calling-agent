@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
 import { Repository } from 'typeorm';
+import { AiSettingsService } from '../ai-settings/ai-settings.service';
 import { Call, CallStatus } from '../calls/call.entity';
 import { CampaignStatus } from '../campaigns/campaign.entity';
 import { CampaignsService } from '../campaigns/campaigns.service';
@@ -27,6 +28,7 @@ export class CallDispatchProcessor extends WorkerHost {
     private readonly calls: Repository<Call>,
     private readonly outboundCall: OutboundCallService,
     private readonly postCall: PostCallService,
+    private readonly aiSettings: AiSettingsService,
     private readonly campaigns: CampaignsService,
   ) {
     super();
@@ -74,6 +76,9 @@ export class CallDispatchProcessor extends WorkerHost {
     try {
       // The lead is posted the moment the caller agrees to a demo (while the call is
       // still going), and at most once; the end-of-call check below is a safety net.
+      // The AI (and API keys) the campaign owner chose on the AI Settings page.
+      const ai = await this.aiSettings.runtimeFor(call.campaign.userId);
+
       let leadSent = false;
       const sendLead = async (transcript: TranscriptTurn[], outcome?: CallOutcome | null) => {
         if (leadSent) return;
@@ -83,6 +88,7 @@ export class CallDispatchProcessor extends WorkerHost {
             { id: call.id, phoneNumber: call.contact.phoneNumber, contactName: call.contact.name },
             transcript,
             outcome,
+            ai.keys.sarvam,
           );
         } catch (error) {
           leadSent = false;
@@ -92,7 +98,7 @@ export class CallDispatchProcessor extends WorkerHost {
 
       const result = await this.outboundCall.placeCall(call.contact.phoneNumber, roomName, call.contact.name, {
         onDemoRequested: (transcript) => void sendLead(transcript),
-      });
+      }, ai);
 
       call.providerCallId = roomName;
       call.transcript = result.transcript;
@@ -112,7 +118,7 @@ export class CallDispatchProcessor extends WorkerHost {
 
       // Work out what the call achieved. A failure here must never lose the call itself.
       try {
-        const outcome = await this.postCall.analyze(result.transcript);
+        const outcome = await this.postCall.analyze(result.transcript, ai.keys.sarvam);
         if (outcome) {
           call.summary = outcome.summary || null;
           const value = (v: string | boolean) => ({ value: v });

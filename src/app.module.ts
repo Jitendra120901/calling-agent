@@ -15,6 +15,9 @@ import { ElevenLabsModule } from './elevenlabs/elevenlabs.module';
 import { QueueModule } from './queue/queue.module';
 import { User } from './users/user.entity';
 import { UsersModule } from './users/users.module';
+import { AiKey } from './ai-settings/ai-key.entity';
+import { AiSetting } from './ai-settings/ai-setting.entity';
+import { AiSettingsModule } from './ai-settings/ai-settings.module';
 import { VoiceAgentModule } from './voice-agent/voice-agent.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
@@ -26,7 +29,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
       useFactory: (config: ConfigService) => ({
         type: 'better-sqlite3',
         database: join(process.cwd(), config.get<string>('DB_PATH', 'data/calling-agent.sqlite')),
-        entities: [User, Contact, Campaign, Call],
+        entities: [User, Contact, Campaign, Call, AiKey, AiSetting],
         // Migrations only — never auto-sync a database that has real data.
         synchronize: false,
       }),
@@ -50,6 +53,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     QueueModule,
     WebhooksModule,
     VoiceAgentModule,
+    AiSettingsModule,
   ],
   controllers: [AppController],
 })

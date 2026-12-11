@@ -47,3 +47,16 @@ export function resolveAiProviders(get: (key: string) => string | undefined): Ai
     tts: pick('TTS_PROVIDER', ['sarvam', 'gnani', 'elevenlabs'], preset.tts),
   };
 }
+
+/** API keys saved from the website for one user; they take priority over the server's .env keys. */
+export interface AiKeys {
+  sarvam?: string;
+  gnani?: string;
+  elevenlabs?: string;
+}
+
+/** Everything a call needs to know about the AI it runs on. */
+export interface AiRuntime {
+  providers: AiProviders;
+  keys: AiKeys;
+}
