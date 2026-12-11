@@ -9,6 +9,7 @@ import { Campaign, CampaignStatus } from './campaign.entity';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { EnrollContactsDto } from './dto/enroll-contacts.dto';
 import { CALL_DISPATCH_JOB, CALL_DISPATCH_QUEUE } from '../queue/constants';
+import { OutboundCallService } from '../voice-agent/outbound-call.service';
 
 @Injectable()
 export class CampaignsService {
@@ -20,6 +21,7 @@ export class CampaignsService {
     private readonly contactsService: ContactsService,
     @InjectQueue(CALL_DISPATCH_QUEUE)
     private readonly dispatchQueue: Queue,
+    private readonly outboundCall: OutboundCallService,
   ) {}
 
   create(userId: string, dto: CreateCampaignDto): Promise<Campaign> {
@@ -131,6 +133,32 @@ export class CampaignsService {
     const campaign = await this.findOne(userId, campaignId);
     campaign.status = CampaignStatus.PAUSED;
     return this.campaigns.save(campaign);
+  }
+
+  /**
+   * Ends a campaign for good: nothing more is dialed, calls that haven't
+   * started are skipped, and calls currently ringing or in conversation are
+   * hung up. (Start can still be pressed later to run it again.)
+   */
+  async end(userId: string, campaignId: string) {
+    const campaign = await this.findOne(userId, campaignId);
+    campaign.status = CampaignStatus.COMPLETED;
+    await this.campaigns.save(campaign);
+
+    const queued = await this.calls.find({ where: { campaignId, status: CallStatus.QUEUED } });
+    for (const call of queued) {
+      await this.dispatchQueue.remove(call.id).catch(() => undefined);
+      call.status = CallStatus.SKIPPED;
+      call.errorMessage = 'Campaign ended before this call was dialed';
+    }
+    if (queued.length) await this.calls.save(queued);
+
+    const live = await this.calls.find({
+      where: { campaignId, status: In([CallStatus.DISPATCHING, CallStatus.INITIATED, CallStatus.IN_PROGRESS]) },
+    });
+    await Promise.all(live.map((call) => this.outboundCall.hangUp(`call-${call.id}`)));
+
+    return { campaign, skipped: queued.length, hungUp: live.length };
   }
 
   /**

@@ -93,6 +93,9 @@ async function loadCampaigns() {
             <button type="button" class="secondary" data-action="enroll" data-id="${c.id}">Enroll all</button>
             <button type="button" data-action="start" data-id="${c.id}">Start</button>
             <button type="button" class="secondary" data-action="pause" data-id="${c.id}">Pause</button>
+            ${c.status === 'running' || c.status === 'paused'
+              ? `<button type="button" class="secondary danger-outline" data-action="end" data-id="${c.id}" data-name="${escapeHtml(c.name)}">End</button>`
+              : ''}
           </div>
         </td>`;
       row.addEventListener('click', (e) => {
@@ -161,6 +164,11 @@ async function handleCampaignAction(action, id) {
     } else if (action === 'start') {
       await api(`/campaigns/${id}/start`, { method: 'POST' });
       showSuccess('Campaign started — calls are dispatching.');
+    } else if (action === 'end') {
+      const name = document.querySelector(`[data-action="end"][data-id="${id}"]`)?.dataset.name || 'this campaign';
+      if (!confirm(`End "${name}"? Calls not yet dialed will be skipped and any call in progress will be hung up.`)) return;
+      const result = await api(`/campaigns/${id}/end`, { method: 'POST' });
+      showSuccess(`Campaign ended — ${result.skipped} call(s) skipped, ${result.hungUp} hung up.`);
     } else if (action === 'pause') {
       await api(`/campaigns/${id}/pause`, { method: 'POST' });
       showSuccess('Campaign paused.');

@@ -713,3 +713,6 @@ tr.selected { background: var(--primary-light) !important; }
 td .link-btn.optout-btn, td .link-btn.restore-btn { margin-left: 0; }
 .optout-btn { color: var(--danger-text); }
 .optout-btn:hover { color: #b3202e; }
+
+.danger-outline { color: var(--danger-text); }
+.danger-outline:hover { background: var(--danger-bg); color: var(--danger-text); }

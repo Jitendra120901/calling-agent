@@ -35,6 +35,11 @@ export class OutboundCallService {
     this.roomService = new RoomServiceClient(httpUrl, apiKey, apiSecret);
   }
 
+  /** Hangs up a live (or still-ringing) call by closing its room. Safe if the call already ended. */
+  async hangUp(roomName: string): Promise<void> {
+    await this.roomService.deleteRoom(roomName).catch(() => {});
+  }
+
   async placeCall(toNumber: string, roomName: string, contactName?: string | null): Promise<OutboundCallResult> {
     const trunkId = this.config.getOrThrow<string>('PLIVO_OUTBOUND_TRUNK_ID');
     const fromNumber = this.config.getOrThrow<string>('PLIVO_FROM_NUMBER');

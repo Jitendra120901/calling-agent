@@ -41,6 +41,11 @@ export class CampaignsController {
     return this.campaigns.start(user.id, id);
   }
 
+  @Post(':id/end')
+  end(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.campaigns.end(user.id, id);
+  }
+
   @Post(':id/pause')
   pause(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.campaigns.pause(user.id, id);

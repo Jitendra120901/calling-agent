@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Call } from '../calls/call.entity';
 import { ContactsModule } from '../contacts/contacts.module';
 import { CALL_DISPATCH_QUEUE } from '../queue/constants';
+import { VoiceAgentModule } from '../voice-agent/voice-agent.module';
 import { Campaign } from './campaign.entity';
 import { CampaignsController } from './campaigns.controller';
 import { CampaignsService } from './campaigns.service';
@@ -13,6 +14,7 @@ import { CampaignsService } from './campaigns.service';
     TypeOrmModule.forFeature([Campaign, Call]),
     BullModule.registerQueue({ name: CALL_DISPATCH_QUEUE }),
     ContactsModule,
+    VoiceAgentModule,
   ],
   controllers: [CampaignsController],
   providers: [CampaignsService],

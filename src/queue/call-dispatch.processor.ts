@@ -40,6 +40,14 @@ export class CallDispatchProcessor extends WorkerHost {
       return;
     }
 
+    if (call.campaign.status === CampaignStatus.COMPLETED && call.status === CallStatus.QUEUED) {
+      // A retry job that survived the campaign being ended.
+      call.status = CallStatus.SKIPPED;
+      call.errorMessage = 'Campaign ended before this call was dialed';
+      await this.calls.save(call);
+      return;
+    }
+
     if (call.campaign.status === CampaignStatus.PAUSED) {
       // Leave it queued; re-starting the campaign re-enqueues queued calls.
       return;
