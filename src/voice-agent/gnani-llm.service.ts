@@ -2,6 +2,30 @@ import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common
 import { ConfigService } from '@nestjs/config';
 import { PRIYA_SYSTEM_PROMPT } from './priya-prompt';
 
+// English words the model sometimes leaves in Latin letters inside a Hindi
+// sentence. The voice stalls ~300-600ms at each script switch, so these are
+// rewritten in Devanagari as a safety net (the prompt asks for it too).
+const DEVANAGARI_WORDS: Record<string, string> = {
+  sneha: 'स्नेहा', specigo: 'स्पेसिगो', lims: 'एल आई एम एस', nabl: 'एन ए बी एल',
+  software: 'सॉफ्टवेयर', softwares: 'सॉफ्टवेयर', lab: 'लैब', labs: 'लैब्स', laboratory: 'लैबोरेटरी',
+  report: 'रिपोर्ट', reports: 'रिपोर्ट्स', demo: 'डेमो', excel: 'एक्सेल', whatsapp: 'व्हाट्सएप',
+  email: 'ईमेल', mail: 'मेल', use: 'यूज़', using: 'यूज़िंग', system: 'सिस्टम', data: 'डेटा',
+  cloud: 'क्लाउड', online: 'ऑनलाइन', digital: 'डिजिटल', call: 'कॉल', number: 'नंबर', phone: 'फ़ोन',
+  price: 'प्राइस', module: 'मॉड्यूल', modules: 'मॉड्यूल्स', feature: 'फीचर', features: 'फीचर्स',
+  team: 'टीम', sample: 'सैंपल', samples: 'सैंपल्स', test: 'टेस्ट', tests: 'टेस्ट्स',
+  registration: 'रजिस्ट्रेशन', ok: 'ओके', okay: 'ओके', thank: 'थैंक', thanks: 'थैंक्स', sorry: 'सॉरी',
+  hello: 'हेलो', hi: 'हाय', free: 'फ्री', rupees: 'रुपीज़', rupee: 'रुपी', month: 'मंथ', per: 'पर',
+  ji: 'जी', haan: 'हाँ', aap: 'आप', main: 'मैं',
+  zero: 'ज़ीरो', one: 'वन', two: 'टू', three: 'थ्री', four: 'फोर', five: 'फाइव', six: 'सिक्स',
+  seven: 'सेवन', eight: 'एट', nine: 'नाइन',
+};
+
+function toDevanagari(reply: string): string {
+  // Only touch sentences that are already Hindi; pure-English replies stay as is.
+  if (!/[ऀ-ॿ]/.test(reply)) return reply;
+  return reply.replace(/[A-Za-z]+/g, (w) => DEVANAGARI_WORDS[w.toLowerCase()] ?? w);
+}
+
 // The whole history is re-billed on every turn, so an unbounded one makes long
 // calls cost quadratically more tokens. ~8 exchanges is plenty of context.
 const MAX_HISTORY_MESSAGES = 16;
@@ -61,7 +85,7 @@ export class GnaniLlmService {
     // drifts into mirroring the caller's language and giving long answers.
     const reminder = englishOnlyRequested(history)
       ? 'Caller wants English only: simple spoken English, max two short sentences.'
-      : 'Hinglish (Devanagari + English words) even if caller used English; max two short sentences, one question.';
+      : 'Reply in Hindi-English mix written ENTIRELY in Devanagari (e.g. "जी, समझ गई। आप अभी कौन सा सॉफ्टवेयर यूज़ करते हैं?"), never pure English, even if the caller spoke English. Max two short sentences, one question.';
     const [system, ...rest] = history;
     const messages = [system, ...rest.slice(-MAX_HISTORY_MESSAGES)].map((m) => ({ ...m }));
     const last = messages[messages.length - 1];
@@ -95,6 +119,7 @@ export class GnaniLlmService {
     if (!content) {
       throw new InternalServerErrorException('Gnani LLM returned no content (check finish_reason/max_tokens)');
     }
-    return trimToSpeakableLength(content.trim());
+    const trimmed = trimToSpeakableLength(content.trim());
+    return englishOnlyRequested(history) ? trimmed : toDevanagari(trimmed);
   }
 }

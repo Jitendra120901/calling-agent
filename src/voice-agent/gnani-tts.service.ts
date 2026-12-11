@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import WebSocket from 'ws';
 
 const TTS_URL = 'wss://api.vachana.ai/api/v1/tts';
+// Speaking-rate multiplier. 1.2 is the API maximum (1.25+ is rejected); about 10-20% faster than default.
+const TTS_SPEED = 1.2;
 
 /**
  * One realtime TTS session for the duration of a call. Gnani's protocol is
@@ -74,6 +76,7 @@ export class GnaniTtsSession {
           text,
           voice: this.voice,
           model: 'timbre-v3.0',
+          speed: TTS_SPEED,
           language: languageCode,
           audio_config: { sample_rate: 16000, container: 'raw' },
         }),

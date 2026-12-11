@@ -27,7 +27,7 @@ const DEFAULT_VOICE = 'Lakshmidevi';
 // After the caller finishes a sentence, wait this long for them to continue
 // before replying — people pause mid-thought, and answering the first half
 // of a sentence feels like being talked over.
-const TURN_DELAY_MS = 800;
+const TURN_DELAY_MS = 450;
 // Energy-based "caller is talking over Sneha" detector (16-bit PCM RMS).
 // Phone-line noise sits well below this; normal speech well above.
 const LOUD_RMS_THRESHOLD = 700;
@@ -91,6 +91,8 @@ interface CallState {
   // Consecutive LLM failures — one is retried politely, a second ends the call.
   llmFailures: number;
   endCall: () => void;
+  // Timing diagnostics: when the caller was last audibly speaking.
+  lastVoiceAt: number;
 }
 
 /**
@@ -148,6 +150,7 @@ export class VoiceAgentService {
       answered: false,
       llmFailures: 0,
       endCall: () => {},
+      lastVoiceAt: 0,
     };
 
     const audioSource = new AudioSource(SAMPLE_RATE, 1);
@@ -178,6 +181,7 @@ export class VoiceAgentService {
 
       bargeIn();
       if (!t.isFinal) return;
+      this.logger.log(`Heard "${text}" (${state.lastVoiceAt ? Date.now() - state.lastVoiceAt : '?'}ms after caller stopped speaking)`);
 
       state.version += 1;
       state.pendingText = `${state.pendingText} ${text}`.trim();
@@ -263,6 +267,7 @@ export class VoiceAgentService {
       let sumSquares = 0;
       for (let i = 0; i < frame.data.length; i++) sumSquares += frame.data[i] * frame.data[i];
       const rms = Math.sqrt(sumSquares / frame.data.length);
+      if (rms > LOUD_RMS_THRESHOLD) state.lastVoiceAt = Date.now();
       loudFrames = rms > LOUD_RMS_THRESHOLD ? loudFrames + 1 : Math.max(0, loudFrames - 1);
       if (loudFrames >= LOUD_FRAMES_TO_INTERRUPT) {
         loudFrames = 0;
@@ -301,6 +306,7 @@ export class VoiceAgentService {
     languageCode: string,
   ): Promise<void> {
     const version = state.version;
+    const turnStartedAt = Date.now();
 
     if (state.lastReplyInterrupted) {
       state.lastReplyInterrupted = false;
@@ -343,7 +349,7 @@ export class VoiceAgentService {
 
     history.push({ role: 'assistant', content: reply });
     recordTurn('agent', reply);
-    this.logger.log(`Sneha: ${reply}`);
+    this.logger.log(`Sneha: ${reply} (LLM ${Date.now() - turnStartedAt}ms)`);
     await this.speak(reply, state, ttsSession, audioSource, languageCode);
   }
 
