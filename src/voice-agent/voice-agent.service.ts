@@ -15,6 +15,8 @@ import {
 import { GnaniSttService, type GnaniSttSession } from './gnani-stt.service';
 import { GnaniTtsService } from './gnani-tts.service';
 import { ElevenLabsTtsService } from './elevenlabs-tts.service';
+import { SarvamSttService } from './sarvam-stt.service';
+import { SarvamTtsService } from './sarvam-tts.service';
 import { GnaniLlmService, type ChatMessage } from './gnani-llm.service';
 import { LiveKitTokenService } from './livekit-token.service';
 
@@ -111,6 +113,12 @@ class FallbackTtsSession implements TtsSession {
   }
 }
 
+/** Provider-neutral speech recognition for a call. */
+interface SttSession {
+  sendFrame(frame: Buffer): void;
+  close(): void;
+}
+
 type RecordTurn = (role: 'agent' | 'user', message: string) => void;
 
 /** Mutable per-call conversation state shared by the audio/STT/turn handlers. */
@@ -156,6 +164,8 @@ export class VoiceAgentService {
     private readonly sttService: GnaniSttService,
     private readonly ttsService: GnaniTtsService,
     private readonly elevenLabsTts: ElevenLabsTtsService,
+    private readonly sarvamStt: SarvamSttService,
+    private readonly sarvamTts: SarvamTtsService,
     private readonly llmService: GnaniLlmService,
   ) {}
 
@@ -218,7 +228,8 @@ export class VoiceAgentService {
       this.logger.log('Caller interrupted Sneha — stopping playback');
     };
 
-    const sttSession = await this.sttService.startSession(languageCode, (t) => {
+    const startStt = this.config.get<string>('STT_PROVIDER') === 'sarvam' ? this.sarvamStt : this.sttService;
+    const sttSession: SttSession = await startStt.startSession(languageCode, (t) => {
       const text = t.text.trim();
       if (!text) return;
       if (state.opening && GREETING_ONLY.test(text)) return;
@@ -298,12 +309,15 @@ export class VoiceAgentService {
   private async openTts(gnaniVoice: string): Promise<TtsSession> {
     const gnani = () => this.ttsService.startSession(gnaniVoice);
     if (this.config.get<string>('TTS_PROVIDER') === 'gnani') return gnani();
+    if (this.config.get<string>('TTS_PROVIDER') === 'sarvam') {
+      return new FallbackTtsSession(await this.sarvamTts.startSession(), () => this.elevenLabsTts.startSession(), this.logger);
+    }
     return new FallbackTtsSession(await this.elevenLabsTts.startSession(), gnani, this.logger);
   }
 
   private async pipeCallerAudioToStt(
     track: RemoteTrack,
-    sttSession: GnaniSttSession,
+    sttSession: SttSession,
     state: CallState,
     onSustainedSpeech: () => void,
   ): Promise<void> {

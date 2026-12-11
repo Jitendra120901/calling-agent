@@ -106,6 +106,7 @@ function toDevanagari(reply: string): string {
 // calls cost quadratically more tokens. ~8 exchanges is plenty of context.
 const MAX_HISTORY_MESSAGES = 16;
 
+const SARVAM_CHAT_URL = 'https://api.sarvam.ai/v2/chat/completions';
 const CHAT_COMPLETIONS_URL = 'https://api.vachana.ai/v1/chat/completions';
 
 export interface ChatMessage {
@@ -174,18 +175,22 @@ export class GnaniLlmService {
       last.content = last.content + ' [' + reminder + nextStepHint(history) + ']';
     }
 
-    const response = await fetch(CHAT_COMPLETIONS_URL, {
+    const useSarvam = this.config.get<string>('LLM_PROVIDER') === 'sarvam';
+    const response = await fetch(useSarvam ? SARVAM_CHAT_URL : CHAT_COMPLETIONS_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-API-Key-ID': this.apiKey },
+      headers: useSarvam
+        ? { 'Content-Type': 'application/json', 'api-subscription-key': this.config.get<string>('SARVAM_API_KEY') ?? '' }
+        : { 'Content-Type': 'application/json', 'X-API-Key-ID': this.apiKey },
       body: JSON.stringify({
-        model: 'evon-v3.5',
+        model: useSarvam ? (this.config.get<string>('SARVAM_LLM_MODEL') ?? 'sarvam-105b') : 'evon-v3.5',
         messages,
         temperature: 0.6,
         max_tokens: 140,
         // Thinking tokens otherwise eat into max_tokens and can leave
         // content empty with finish_reason "length" — not wanted for a
         // live voice agent that needs a reply every turn.
-        reasoning_effort: 'none',
+        // Gnani takes 'none'; Sarvam turns thinking off with null.
+        reasoning_effort: useSarvam ? null : 'none',
       }),
     });
 
