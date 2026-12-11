@@ -53,6 +53,24 @@ function buildOpeningLine(contactName?: string | null): string {
     : 'Namaste, main Sneha bol rahi hoon, SpeciGo Lab se. Kya main aapse do minute baat kar sakti hoon aapke lab ke baare mein?';
 }
 
+// Short "I'm listening" sounds ("haan", "ji", "ok", "hmm"). Said while Sneha is
+// talking they are nods, not interruptions: cutting her off for each one made
+// her stop mid-sentence and then restart her point after answering the nod.
+const BACKCHANNEL_WORDS = new Set([
+  'हाँ', 'हां', 'हाँजी', 'हांजी', 'जी', 'जीजी', 'ओके', 'ओके।', 'ठीक', 'है', 'सही', 'अच्छा', 'अच्छी', 'बिल्कुल',
+  'हम्म', 'हम', 'ह्म्म', 'हूँ', 'ना', 'तो', 'ok', 'okay', 'yes', 'yeah', 'yep', 'hmm', 'hm', 'mm', 'mhm', 'right',
+  'sure', 'accha', 'achha', 'haan', 'ha', 'ji', 'theek', 'thik', 'hai', 'sahi', 'uh', 'um',
+]);
+
+function isBackchannel(text: string): boolean {
+  const words = text
+    .toLowerCase()
+    .replace(/[।.,!?'"…-]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  return words.length > 0 && words.length <= 3 && words.every((w) => BACKCHANNEL_WORDS.has(w));
+}
+
 // A bare "hello?" during the opening line is just the callee greeting back —
 // not an answer — so it must not trigger a reply. Anything else (e.g. "haan")
 // is a real answer and is kept, to be handled right after the opening.
@@ -142,6 +160,9 @@ interface CallState {
   // Consecutive LLM failures — one is retried politely, a second ends the call.
   llmFailures: number;
   endCall: () => void;
+  // A nod ("haan") heard while she was talking; answered afterwards only if her line ended in a question.
+  deferredAck: string;
+  replayAck: (text: string) => void;
   // Timing diagnostics: when the caller was last audibly speaking.
   lastVoiceAt: number;
 }
@@ -204,6 +225,8 @@ export class VoiceAgentService {
       answered: false,
       llmFailures: 0,
       endCall: () => {},
+      deferredAck: '',
+      replayAck: () => {},
       lastVoiceAt: 0,
     };
 
@@ -234,7 +257,15 @@ export class VoiceAgentService {
       if (!text) return;
       if (state.opening && GREETING_ONLY.test(text)) return;
 
-      bargeIn();
+      // A nod while she is talking ("हाँ", "जी") is not an interruption and not a new
+      // turn. If it lands as the answer to a question she is just finishing, it is
+      // replayed once she stops (see speak()).
+      if (state.speaking && !state.opening && isBackchannel(text)) {
+        if (t.isFinal) state.deferredAck = text;
+        return;
+      }
+      // Real interruptions need actual words, not a breath or a single syllable.
+      if (text.length >= 5 || text.split(/\s+/).length >= 2) bargeIn();
       if (!t.isFinal) return;
       this.logger.log(`Heard "${text}" (${state.lastVoiceAt ? Date.now() - state.lastVoiceAt : '?'}ms after caller stopped speaking)`);
 
@@ -249,11 +280,16 @@ export class VoiceAgentService {
       }, TURN_DELAY_MS);
     });
     ttsSession = await this.openTts(voice);
+    state.replayAck = (text: string) => {
+      this.logger.log(`Heard "${text}" (nod given while she was finishing a question)`);
+      state.version += 1;
+      enqueue(() => this.handleTurn(text, history, recordTurn, state, ttsSession, audioSource, languageCode), 'Turn');
+    };
 
     const room = new Room();
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
       if (track.kind === TrackKind.KIND_AUDIO) {
-        this.pipeCallerAudioToStt(track, sttSession, state, bargeIn).catch((err) =>
+        this.pipeCallerAudioToStt(track, sttSession, state, this.config.get<string>('STT_PROVIDER') === 'sarvam' ? () => {} : bargeIn).catch((err) =>
           this.logger.error(`Caller audio pipe failed: ${err.message}`),
         );
       }
@@ -434,6 +470,7 @@ export class VoiceAgentService {
   ): Promise<void> {
     state.speaking = true;
     state.interrupted = false;
+    state.deferredAck = '';
     try {
       let carry = Buffer.alloc(0);
       for await (const chunk of ttsSession.synthesize(text, languageCode)) {
@@ -453,6 +490,10 @@ export class VoiceAgentService {
     } finally {
       if (state.interrupted) state.lastReplyInterrupted = true;
       state.speaking = false;
+      // A nod that landed as she finished a question was really the answer.
+      const nod = state.deferredAck;
+      state.deferredAck = '';
+      if (nod && !state.interrupted && text.trim().endsWith('?')) state.replayAck(nod);
     }
   }
 
