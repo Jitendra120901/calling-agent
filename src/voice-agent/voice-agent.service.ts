@@ -71,6 +71,9 @@ function isBackchannel(text: string): boolean {
   return words.length > 0 && words.length <= 3 && words.every((w) => BACKCHANNEL_WORDS.has(w));
 }
 
+// The caller is leaving ("bye", "रख रहा हूँ"): answer politely, then hang up.
+const CALLER_LEAVING = /\bbye\b|goodbye|अलविदा|रख\s*(रहा|रही)\s*हूँ|रखता\s*हूँ|रखती\s*हूँ/i;
+
 // A bare "hello?" during the opening line is just the callee greeting back —
 // not an answer — so it must not trigger a reply. Anything else (e.g. "haan")
 // is a real answer and is kept, to be handled right after the opening.
@@ -448,10 +451,20 @@ export class VoiceAgentService {
       return;
     }
 
+    // The model marks its closing line with [[END]]; the caller saying goodbye also ends the call.
+    const wantsToEnd = reply.includes('[[END]]') || CALLER_LEAVING.test(userText);
+    reply = reply.replace(/\s*\[\[END\]\]\s*/g, ' ').trim();
+
     history.push({ role: 'assistant', content: reply });
     recordTurn('agent', reply);
     this.logger.log(`Sneha: ${reply} (LLM ${Date.now() - turnStartedAt}ms)`);
     await this.speak(reply, state, ttsSession, audioSource, languageCode);
+    if (wantsToEnd) {
+      // Let the last word land before hanging up.
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      this.logger.log('Conversation finished — ending the call');
+      state.endCall();
+    }
   }
 
   /**
