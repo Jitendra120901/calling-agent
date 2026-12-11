@@ -30,7 +30,7 @@ const DEFAULT_VOICE = 'Lakshmidevi';
 // After the caller finishes a sentence, wait this long for them to continue
 // before replying — people pause mid-thought, and answering the first half
 // of a sentence feels like being talked over.
-const TURN_DELAY_MS = 450;
+const TURN_DELAY_MS = 300;
 // Energy-based "caller is talking over Sneha" detector (16-bit PCM RMS).
 // Phone-line noise sits well below this; normal speech well above.
 const LOUD_RMS_THRESHOLD = 700;

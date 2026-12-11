@@ -3,9 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import WebSocket from 'ws';
 
 const DEFAULT_MODEL = 'bulbul:v4-flash';
-// Placeholder female voice; the real name is confirmed against the account's
-// speaker list on first use. Override with SARVAM_TTS_SPEAKER.
-const DEFAULT_SPEAKER = 'ritu';
+// Female Hindi conversational voice, picked from the account's
+// speaker list for the fewest mid-sentence gaps. Override with SARVAM_TTS_SPEAKER.
+const DEFAULT_SPEAKER = 'simran_hi_conversation';
 
 /**
  * One streaming text-to-speech connection for a call, backed by Sarvam's

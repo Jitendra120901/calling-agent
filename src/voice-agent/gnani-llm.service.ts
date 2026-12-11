@@ -182,7 +182,7 @@ export class GnaniLlmService {
         ? { 'Content-Type': 'application/json', 'api-subscription-key': this.config.get<string>('SARVAM_API_KEY') ?? '' }
         : { 'Content-Type': 'application/json', 'X-API-Key-ID': this.apiKey },
       body: JSON.stringify({
-        model: useSarvam ? (this.config.get<string>('SARVAM_LLM_MODEL') ?? 'sarvam-105b') : 'evon-v3.5',
+        model: useSarvam ? (this.config.get<string>('SARVAM_LLM_MODEL') ?? 'sarvam-105b-conversations') : 'evon-v3.5',
         messages,
         temperature: 0.6,
         max_tokens: 140,
