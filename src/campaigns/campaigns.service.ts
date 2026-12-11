@@ -119,14 +119,57 @@ export class CampaignsService {
     });
 
     for (const call of queuedCalls) {
+      await this.dispatchQueue.remove(call.id).catch(() => undefined);
       await this.dispatchQueue.add(
         CALL_DISPATCH_JOB,
         { callId: call.id },
-        { jobId: call.id, attempts: 3, backoff: { type: 'exponential', delay: 30_000 } },
+        {
+          jobId: call.id,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 30_000 },
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
       );
     }
 
     return { campaign, queued: queuedCalls.length };
+  }
+
+  /**
+   * Runs a finished campaign again from scratch: every contact's call goes back
+   * to the queue with its previous result cleared, contacts added since are
+   * enrolled, and the campaign starts. Refuses while a call is still live.
+   */
+  async restart(userId: string, campaignId: string) {
+    await this.findOne(userId, campaignId);
+
+    const live = await this.calls.count({
+      where: { campaignId, status: In([CallStatus.DISPATCHING, CallStatus.INITIATED, CallStatus.IN_PROGRESS]) },
+    });
+    if (live > 0) {
+      throw new BadRequestException(`${live} call(s) are still in progress. End the campaign first, or wait for them to finish.`);
+    }
+
+    await this.calls.update(
+      { campaignId },
+      {
+        status: CallStatus.QUEUED,
+        attempts: 0,
+        errorMessage: null,
+        durationSeconds: null,
+        summary: null,
+        callSuccessful: null,
+        transcript: null,
+        analysis: null,
+        conversationId: null,
+        providerCallId: null,
+        startedAt: null,
+        completedAt: null,
+      },
+    );
+    await this.enrollContacts(userId, campaignId, { all: true });
+    return this.start(userId, campaignId);
   }
 
   async pause(userId: string, campaignId: string) {

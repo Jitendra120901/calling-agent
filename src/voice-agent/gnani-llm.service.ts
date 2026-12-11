@@ -69,6 +69,9 @@ const SCRIPTED_LINES = [
 ];
 const NOT_A_SIMPLE_ANSWER = /\?|नहीं|नही|\bno\b|\bnot\b|\bnahi\b|बिज़ी|बिजी|busy|बाद में|later|गलत|ग़लत|wrong|कौन|क्यों|kyun|kaun|क्या|kya|price|कीमत|किसने|कहाँ/i;
 
+// Appended to an agent line the caller talked over (see VoiceAgentService.handleTurn).
+const INTERRUPT_MARKER = / \[customer interrupted here\]$/;
+
 function scriptedReply(history: ChatMessage[]): string | null {
   const last = history[history.length - 1];
   if (last?.role !== 'user') return null;
@@ -81,7 +84,10 @@ function scriptedReply(history: ChatMessage[]): string | null {
   const idx = agentMessages.length - 1; // the opening line is always the first agent message
   // Only while the call has followed the script so far (opening, then each
   // scripted line in order); after any model-written reply, the model owns it.
-  const onScript = agentMessages.slice(1).every((m, i) => m.content === steps[i]);
+  // An interrupted line gets a marker appended for the model; ignore it when matching.
+  const onScript = agentMessages
+    .slice(1)
+    .every((m, i) => m.content.replace(INTERRUPT_MARKER, '') === steps[i]);
   if (!onScript || idx < 0 || idx >= steps.length) return null;
 
   // The answer to "how do you manage it?" can be long; the others are short.

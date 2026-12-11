@@ -90,12 +90,7 @@ async function loadCampaigns() {
         <td><span class="badge ${c.status}">${escapeHtml(c.status)}</span> <span class="muted" id="progress-${c.id}"></span></td>
         <td>
           <div class="row-actions">
-            <button type="button" class="secondary" data-action="enroll" data-id="${c.id}">Enroll all</button>
-            <button type="button" data-action="start" data-id="${c.id}">Start</button>
-            <button type="button" class="secondary" data-action="pause" data-id="${c.id}">Pause</button>
-            ${c.status === 'running' || c.status === 'paused'
-              ? `<button type="button" class="secondary danger-outline" data-action="end" data-id="${c.id}" data-name="${escapeHtml(c.name)}">End</button>`
-              : ''}
+            ${campaignActions(c)}
           </div>
         </td>`;
       row.addEventListener('click', (e) => {
@@ -156,6 +151,24 @@ function toggleCampaignDetail(id) {
   loadCampaigns();
 }
 
+// Buttons shown depend on where the campaign is in its life.
+function campaignActions(c) {
+  const btn = (action, label, cls = '') =>
+    `<button type="button" ${cls ? `class="${cls}" ` : ''}data-action="${action}" data-id="${c.id}" data-name="${escapeHtml(c.name)}">${label}</button>`;
+  switch (c.status) {
+    case 'draft':
+      return btn('enroll', 'Enroll all', 'secondary') + btn('start', 'Start');
+    case 'running':
+      return btn('pause', 'Pause', 'secondary') + btn('end', 'End', 'secondary danger-outline');
+    case 'paused':
+      return btn('enroll', 'Enroll all', 'secondary') + btn('start', 'Resume') + btn('end', 'End', 'secondary danger-outline');
+    case 'completed':
+      return btn('restart', 'Restart');
+    default:
+      return '';
+  }
+}
+
 async function handleCampaignAction(action, id) {
   try {
     if (action === 'enroll') {
@@ -164,6 +177,23 @@ async function handleCampaignAction(action, id) {
     } else if (action === 'start') {
       await api(`/campaigns/${id}/start`, { method: 'POST' });
       showSuccess('Campaign started — calls are dispatching.');
+    } else if (action === 'restart') {
+      const name = document.querySelector(`[data-action="restart"][data-id="${id}"]`)?.dataset.name || 'this campaign';
+      const confirmed = await confirmAction({
+        title: 'Restart this campaign?',
+        subject: name,
+        details: [
+          'Every contact will be called again.',
+          'Contacts added since the last run are included.',
+          'Do-not-call contacts are still skipped.',
+        ],
+        disclaimer: 'Previous call results and conversations for this campaign will be replaced.',
+        icon: 'restart',
+        confirmLabel: 'Restart campaign',
+      });
+      if (!confirmed) return;
+      const result = await api(`/campaigns/${id}/restart`, { method: 'POST' });
+      showSuccess(`Campaign restarted — ${result.queued} call(s) dispatching.`);
     } else if (action === 'end') {
       const name = document.querySelector(`[data-action="end"][data-id="${id}"]`)?.dataset.name || 'this campaign';
       const confirmed = await confirmAction({
