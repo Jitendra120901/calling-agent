@@ -97,7 +97,7 @@
         </div>
       </div>
       <table>
-        <thead><tr><th>Name</th><th>Phone</th><th>Consent</th><th>Flags</th><th>Added</th></tr></thead>
+        <thead><tr><th>Name</th><th>Phone</th><th>Consent</th><th>Flags</th><th>Added</th><th>Action</th></tr></thead>
         <tbody id="contactsBody"></tbody>
       </table>
       <div id="contactsEmpty" class="empty" style="display:none">No contacts yet — add your first one above.</div>
@@ -135,9 +135,12 @@ function renderContacts() {
       <td>${escapeHtml(c.phoneNumber)}</td>
       <td><span class="badge ${c.consentStatus}">${escapeHtml(c.consentStatus)}</span></td>
       <td>${c.doNotCall
-        ? `<span class="badge failed">do-not-call</span><button type="button" class="link-btn restore-btn" data-phone="${escapeHtml(c.phoneNumber)}">Restore</button>`
+        ? '<span class="badge failed">do-not-call</span>'
         : '<span class="muted">—</span>'}</td>
       <td class="muted">${escapeHtml(added)}</td>
+      <td>${c.doNotCall
+        ? `<button type="button" class="link-btn restore-btn" data-phone="${escapeHtml(c.phoneNumber)}">Restore</button>`
+        : `<button type="button" class="link-btn optout-btn" data-phone="${escapeHtml(c.phoneNumber)}" data-name="${escapeHtml(c.name || '')}">Opt out</button>`}</td>
     </tr>`;
   }
 }
@@ -157,6 +160,20 @@ document.getElementById('doNotCallFilter').addEventListener('change', loadContac
 document.getElementById('contactSearch').addEventListener('input', renderContacts);
 
 document.getElementById('contactsBody').addEventListener('click', async (e) => {
+  const optOutBtn = e.target.closest('.optout-btn');
+  if (optOutBtn) {
+    const phoneNumber = optOutBtn.dataset.phone;
+    const label = optOutBtn.dataset.name ? `${optOutBtn.dataset.name} (${phoneNumber})` : phoneNumber;
+    if (!confirm(`Mark ${label} as Do-Not-Call? They won't be enrolled in any campaign again.`)) return;
+    try {
+      await api('/contacts/opt-out', { method: 'POST', body: JSON.stringify({ phoneNumber }) });
+      showSuccess(`${phoneNumber} marked do-not-call.`);
+      loadContacts();
+    } catch (err) {
+      showError('Failed to opt out: ' + err.message);
+    }
+    return;
+  }
   const btn = e.target.closest('.restore-btn');
   if (!btn) return;
   const phoneNumber = btn.dataset.phone;
