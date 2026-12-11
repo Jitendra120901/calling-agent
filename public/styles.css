@@ -716,3 +716,24 @@ td .link-btn.optout-btn, td .link-btn.restore-btn { margin-left: 0; }
 
 .danger-outline { color: var(--danger-text); }
 .danger-outline:hover { background: var(--danger-bg); color: var(--danger-text); }
+
+/* Confirmation modal: subject chip + "what will happen" list */
+.confirm-subject {
+  max-width: 100%; margin: 0 0 12px; padding: 5px 12px;
+  background: var(--bg, #f4f8fa); border: 1px solid var(--border, #e3eaee); border-radius: 999px;
+  font-size: 13px; font-weight: 600; color: var(--title);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.confirm-details {
+  list-style: none; margin: 0 0 14px; padding: 0; text-align: left;
+  font-size: 13px; color: var(--text); line-height: 1.45;
+}
+.confirm-details li { position: relative; padding: 6px 0 6px 22px; }
+.confirm-details li::before {
+  content: ''; position: absolute; left: 4px; top: 12px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--danger-text); opacity: .75;
+}
+.confirm-dialog { max-width: 400px; }
+.confirm-actions button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.confirm-actions button.danger { background: var(--danger-text); color: #fff; }
+.confirm-actions button.danger:hover { background: #b3202e; }

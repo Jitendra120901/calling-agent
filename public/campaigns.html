@@ -166,7 +166,19 @@ async function handleCampaignAction(action, id) {
       showSuccess('Campaign started — calls are dispatching.');
     } else if (action === 'end') {
       const name = document.querySelector(`[data-action="end"][data-id="${id}"]`)?.dataset.name || 'this campaign';
-      if (!confirm(`End "${name}"? Calls not yet dialed will be skipped and any call in progress will be hung up.`)) return;
+      const confirmed = await confirmAction({
+        title: 'End this campaign?',
+        subject: name,
+        details: [
+          'Calls that have not been dialed yet will be skipped.',
+          'Any call that is ringing or in progress will be hung up.',
+          'The campaign will be marked Completed.',
+        ],
+        disclaimer: 'You can run it again later by pressing Start.',
+        icon: 'stop',
+        confirmLabel: 'End campaign',
+      });
+      if (!confirmed) return;
       const result = await api(`/campaigns/${id}/end`, { method: 'POST' });
       showSuccess(`Campaign ended — ${result.skipped} call(s) skipped, ${result.hungUp} hung up.`);
     } else if (action === 'pause') {

@@ -67,18 +67,24 @@ function mountUserFooter() {
   document.getElementById('logoutBtn').addEventListener('click', logout);
 }
 
+const CONFIRM_ICONS = {
+  warning: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  stop: '<rect x="8" y="8" width="8" height="8" rx="1.5"/><circle cx="12" cy="12" r="10"/>',
+  userX: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/>',
+};
+
 function ensureConfirmMounted() {
   if (document.getElementById('confirmOverlay')) return;
   const overlay = document.createElement('div');
   overlay.id = 'confirmOverlay';
   overlay.className = 'confirm-overlay';
   overlay.innerHTML = `
-    <div class="confirm-dialog">
-      <div class="confirm-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-      </div>
+    <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+      <div class="confirm-icon"><svg id="confirmIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></div>
       <h3 class="confirm-title" id="confirmTitle"></h3>
+      <div class="confirm-subject" id="confirmSubject"></div>
       <p class="confirm-message" id="confirmMessage"></p>
+      <ul class="confirm-details" id="confirmDetails"></ul>
       <div class="confirm-disclaimer" id="confirmDisclaimer"></div>
       <div class="confirm-actions">
         <button type="button" class="secondary" id="confirmCancelBtn">Cancel</button>
@@ -89,20 +95,33 @@ function ensureConfirmMounted() {
 }
 
 // Returns a Promise<boolean> — true if the user confirmed, false if they cancelled/dismissed.
-function confirmAction({ title, message, disclaimer, confirmLabel = 'Confirm' }) {
+// Options: title, message, subject (highlighted name chip), details (array of
+// "what will happen" bullets), disclaimer, icon ('warning' | 'stop' | 'userX'), confirmLabel.
+function confirmAction({ title, message, subject, details, disclaimer, icon = 'warning', confirmLabel = 'Confirm' }) {
   ensureConfirmMounted();
   const overlay = document.getElementById('confirmOverlay');
   document.getElementById('confirmTitle').textContent = title;
-  document.getElementById('confirmMessage').textContent = message;
+  const messageEl = document.getElementById('confirmMessage');
+  messageEl.textContent = message || '';
+  messageEl.style.display = message ? 'block' : 'none';
+  document.getElementById('confirmIcon').innerHTML = CONFIRM_ICONS[icon] || CONFIRM_ICONS.warning;
+  const subjectEl = document.getElementById('confirmSubject');
+  subjectEl.textContent = subject || '';
+  subjectEl.style.display = subject ? 'inline-block' : 'none';
+  const detailsEl = document.getElementById('confirmDetails');
+  detailsEl.innerHTML = (details || []).map((d) => `<li>${escapeHtml(d)}</li>`).join('');
+  detailsEl.style.display = details && details.length ? 'block' : 'none';
   const disclaimerEl = document.getElementById('confirmDisclaimer');
   disclaimerEl.textContent = disclaimer || '';
   disclaimerEl.style.display = disclaimer ? 'block' : 'none';
-  document.getElementById('confirmOkBtn').textContent = confirmLabel;
+  const okBtn = document.getElementById('confirmOkBtn');
+  const cancelBtn = document.getElementById('confirmCancelBtn');
+  okBtn.textContent = confirmLabel;
   overlay.classList.add('open');
+  // Default focus is the safe choice, so a stray Enter never confirms a destructive action.
+  cancelBtn.focus();
 
   return new Promise((resolve) => {
-    const okBtn = document.getElementById('confirmOkBtn');
-    const cancelBtn = document.getElementById('confirmCancelBtn');
     const cleanup = (result) => {
       overlay.classList.remove('open');
       okBtn.removeEventListener('click', onOk);
@@ -114,7 +133,14 @@ function confirmAction({ title, message, disclaimer, confirmLabel = 'Confirm' })
     const onOk = () => cleanup(true);
     const onCancel = () => cleanup(false);
     const onOverlayClick = (e) => { if (e.target === overlay) cleanup(false); };
-    const onKey = (e) => { if (e.key === 'Escape') cleanup(false); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') return cleanup(false);
+      if (e.key === 'Tab') {
+        // Keep keyboard focus inside the dialog.
+        e.preventDefault();
+        (document.activeElement === cancelBtn ? okBtn : cancelBtn).focus();
+      }
+    };
     okBtn.addEventListener('click', onOk);
     cancelBtn.addEventListener('click', onCancel);
     overlay.addEventListener('click', onOverlayClick);

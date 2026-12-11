@@ -164,7 +164,15 @@ document.getElementById('contactsBody').addEventListener('click', async (e) => {
   if (optOutBtn) {
     const phoneNumber = optOutBtn.dataset.phone;
     const label = optOutBtn.dataset.name ? `${optOutBtn.dataset.name} (${phoneNumber})` : phoneNumber;
-    if (!confirm(`Mark ${label} as Do-Not-Call? They won't be enrolled in any campaign again.`)) return;
+    const confirmed = await confirmAction({
+      title: 'Mark as Do-Not-Call?',
+      subject: label,
+      details: ["They won't be enrolled in any campaign again.", 'Calls already queued for them will be skipped.'],
+      disclaimer: 'You can restore them later from the Action column.',
+      icon: 'userX',
+      confirmLabel: 'Mark Do-Not-Call',
+    });
+    if (!confirmed) return;
     try {
       await api('/contacts/opt-out', { method: 'POST', body: JSON.stringify({ phoneNumber }) });
       showSuccess(`${phoneNumber} marked do-not-call.`);
