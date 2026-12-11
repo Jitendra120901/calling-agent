@@ -20,13 +20,23 @@ const DEVANAGARI_WORDS: Record<string, string> = {
   seven: 'सेवन', eight: 'एट', nine: 'नाइन',
 };
 
-// The model keeps opening with the same stock acknowledgement; drop it so the
-// reply starts with real content (only when something follows it).
-const FILLER_OPENER = /^\s*जी[,\s]*(?:बिल्कुल|समझ\s*गई|समझ\s*गयी|ज़रूर|धन्यवाद)\s*[।.,!]\s*(?=\S)/;
+const ALTERNATIVES = ['ठीक है।', 'ओके।', 'अच्छा।', 'सही।'];
+// "समझ गई / समझ आया / जी बिल्कुल" anywhere in a reply.
+const STOCK_PHRASE = /(?:जी[,\s]*)?(?:मैं\s*)?(?:बिल्कुल\s*)?(?:समझ\s*(?:गई|गयी|आ\s*गया|आया|रही\s*हूँ)|जी[,\s]*बिल्कुल)(?:\s*हूँ)?[,\s]*(?:[।.!]\s*)?/g;
 
-function stripFiller(reply: string): string {
-  const out = reply.replace(FILLER_OPENER, '').trim();
-  return out.length >= 8 ? out : reply;
+function stripFiller(reply: string, turn: number): string {
+  let leading = true;
+  const out = reply
+    .replace(STOCK_PHRASE, (match, offset: number) => {
+      const atStart = leading && reply.slice(0, offset).trim() === '';
+      leading = false;
+      // A bare stock opener becomes a varied casual one; a mid-sentence use is just dropped.
+      return atStart ? ALTERNATIVES[turn % ALTERNATIVES.length] + ' ' : '';
+    })
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[,\s।.]+/, '')
+    .trim();
+  return out.length >= 6 ? out : reply;
 }
 
 // The model doesn't reliably keep the discovery questions in order, so the next
@@ -150,7 +160,7 @@ export class GnaniLlmService {
     // drifts into mirroring the caller's language and giving long answers.
     const reminder = englishOnlyRequested(history)
       ? 'Caller wants English only: simple spoken English, max two short sentences.'
-      : 'Do not begin with जी, समझ गई. Reply in Hindi-English mix written ENTIRELY in Devanagari (e.g. "जी, समझ गई। आप अभी कौन सा सॉफ्टवेयर यूज़ करते हैं?"), never pure English, even if the caller spoke English. Max two short sentences, one question.';
+      : 'Never say समझ गई or जी बिल्कुल. Reply in Hindi-English mix written ENTIRELY in Devanagari (e.g. "ठीक है। आप अभी कौन सा सॉफ्टवेयर यूज़ करते हैं?"), never pure English, even if the caller spoke English. Max two short sentences, one question.';
     const [system, ...rest] = history;
     const messages = [system, ...rest.slice(-MAX_HISTORY_MESSAGES)].map((m) => ({ ...m }));
     const last = messages[messages.length - 1];
@@ -184,7 +194,7 @@ export class GnaniLlmService {
     if (!content) {
       throw new InternalServerErrorException('Gnani LLM returned no content (check finish_reason/max_tokens)');
     }
-    const trimmed = stripFiller(trimToSpeakableLength(content.trim()));
+    const trimmed = stripFiller(trimToSpeakableLength(content.trim()), history.length);
     return englishOnlyRequested(history) ? trimmed : toDevanagari(trimmed);
   }
 }
