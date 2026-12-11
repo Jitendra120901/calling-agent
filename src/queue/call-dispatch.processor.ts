@@ -7,6 +7,7 @@ import { Call, CallStatus } from '../calls/call.entity';
 import { CampaignStatus } from '../campaigns/campaign.entity';
 import { CampaignsService } from '../campaigns/campaigns.service';
 import { OutboundCallService } from '../voice-agent/outbound-call.service';
+import { PostCallService } from '../voice-agent/post-call.service';
 import { CALL_DISPATCH_QUEUE } from './constants';
 
 // A failed SIP dial lands here as an error message, not a structured code —
@@ -24,6 +25,7 @@ export class CallDispatchProcessor extends WorkerHost {
     @InjectRepository(Call)
     private readonly calls: Repository<Call>,
     private readonly outboundCall: OutboundCallService,
+    private readonly postCall: PostCallService,
     private readonly campaigns: CampaignsService,
   ) {
     super();
@@ -86,6 +88,38 @@ export class CallDispatchProcessor extends WorkerHost {
 
       call.status = CallStatus.COMPLETED;
       call.callSuccessful = true;
+
+      // Work out what the call achieved. A failure here must never lose the call itself.
+      try {
+        const outcome = await this.postCall.analyze(result.transcript);
+        if (outcome) {
+          call.summary = outcome.summary || null;
+          const value = (v: string | boolean) => ({ value: v });
+          call.analysis = {
+            data_collection_results: {
+              wants_demo: value(outcome.wantsDemo),
+              customer_name: value(outcome.customerName),
+              lab_name: value(outcome.labName),
+              area: value(outcome.area),
+              current_software: value(outcome.currentSoftware),
+              customer_email: value(outcome.customerEmail),
+              callback_phone: value(outcome.callbackPhone),
+              call_topic: value(outcome.callTopic),
+            },
+          };
+          if (outcome.wantsDemo) {
+            await this.postCall.notifySlack(outcome, {
+              id: call.id,
+              phoneNumber: call.contact.phoneNumber,
+              contactName: call.contact.name,
+              campaignName: call.campaign.name,
+            });
+          }
+        }
+      } catch (error) {
+        this.logger.error(`Post-call analysis failed for call ${call.id}: ${error instanceof Error ? error.message : error}`);
+      }
+
       await this.calls.save(call);
       await this.campaigns.maybeCompleteCampaign(call.campaignId);
     } catch (error) {

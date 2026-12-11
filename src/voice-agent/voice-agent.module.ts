@@ -8,6 +8,7 @@ import { GnaniLlmService } from './gnani-llm.service';
 import { LiveKitTokenService } from './livekit-token.service';
 import { VoiceAgentService } from './voice-agent.service';
 import { OutboundCallService } from './outbound-call.service';
+import { PostCallService } from './post-call.service';
 
 @Module({
   providers: [
@@ -20,7 +21,8 @@ import { OutboundCallService } from './outbound-call.service';
     LiveKitTokenService,
     VoiceAgentService,
     OutboundCallService,
+    PostCallService,
   ],
-  exports: [VoiceAgentService, OutboundCallService],
+  exports: [VoiceAgentService, OutboundCallService, PostCallService],
 })
 export class VoiceAgentModule {}
