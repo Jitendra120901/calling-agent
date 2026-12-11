@@ -1,5 +1,6 @@
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { resolveAiProviders } from './ai-provider';
 import { PRIYA_SYSTEM_PROMPT } from './priya-prompt';
 
 // English words the model sometimes leaves in Latin letters inside a Hindi
@@ -184,7 +185,7 @@ export class GnaniLlmService {
       last.content = last.content + ' [' + reminder + nextStepHint(history) + ']';
     }
 
-    const useSarvam = this.config.get<string>('LLM_PROVIDER') === 'sarvam';
+    const useSarvam = resolveAiProviders((k) => this.config.get<string>(k)).llm === 'sarvam';
     const response = await fetch(useSarvam ? SARVAM_CHAT_URL : CHAT_COMPLETIONS_URL, {
       method: 'POST',
       headers: useSarvam

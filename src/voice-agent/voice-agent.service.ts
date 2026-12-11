@@ -17,6 +17,7 @@ import { GnaniTtsService } from './gnani-tts.service';
 import { ElevenLabsTtsService } from './elevenlabs-tts.service';
 import { SarvamSttService } from './sarvam-stt.service';
 import { SarvamTtsService } from './sarvam-tts.service';
+import { resolveAiProviders, type TtsProvider } from './ai-provider';
 import { GnaniLlmService, type ChatMessage } from './gnani-llm.service';
 import { LiveKitTokenService } from './livekit-token.service';
 
@@ -260,7 +261,9 @@ export class VoiceAgentService {
       this.logger.log('Caller interrupted Sneha — stopping playback');
     };
 
-    const startStt = this.config.get<string>('STT_PROVIDER') === 'sarvam' ? this.sarvamStt : this.sttService;
+    const providers = resolveAiProviders((k) => this.config.get<string>(k));
+    this.logger.log(`AI provider: ${providers.name} (listening ${providers.stt}, replies ${providers.llm}, voice ${providers.tts})`);
+    const startStt = providers.stt === 'sarvam' ? this.sarvamStt : this.sttService;
     const sttSession: SttSession = await startStt.startSession(languageCode, (t) => {
       const text = t.text.trim();
       if (!text) return;
@@ -288,7 +291,7 @@ export class VoiceAgentService {
         enqueue(() => this.handleTurn(fullText, history, recordTurn, state, ttsSession, audioSource, languageCode), 'Turn');
       }, TURN_DELAY_MS);
     });
-    ttsSession = await this.openTts(voice);
+    ttsSession = await this.openTts(providers.tts, voice);
     state.onDemo = hooks.onDemoRequested ? () => hooks.onDemoRequested!([...transcript]) : null;
     state.replayAck = (text: string) => {
       this.logger.log(`Heard "${text}" (nod given while she was finishing a question)`);
@@ -299,7 +302,7 @@ export class VoiceAgentService {
     const room = new Room();
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
       if (track.kind === TrackKind.KIND_AUDIO) {
-        this.pipeCallerAudioToStt(track, sttSession, state, this.config.get<string>('STT_PROVIDER') === 'sarvam' ? () => {} : bargeIn).catch((err) =>
+        this.pipeCallerAudioToStt(track, sttSession, state, providers.stt === 'sarvam' ? () => {} : bargeIn).catch((err) =>
           this.logger.error(`Caller audio pipe failed: ${err.message}`),
         );
       }
@@ -351,14 +354,13 @@ export class VoiceAgentService {
     return { transcript };
   }
 
-  /** ElevenLabs by default (TTS_PROVIDER=gnani to force Gnani), with Gnani as backup. */
-  private async openTts(gnaniVoice: string): Promise<TtsSession> {
+  /** The chosen voice, with a different provider as backup so a failure never means silence. */
+  private async openTts(provider: TtsProvider, gnaniVoice: string): Promise<TtsSession> {
     const gnani = () => this.ttsService.startSession(gnaniVoice);
-    if (this.config.get<string>('TTS_PROVIDER') === 'gnani') return gnani();
-    if (this.config.get<string>('TTS_PROVIDER') === 'sarvam') {
-      return new FallbackTtsSession(await this.sarvamTts.startSession(), () => this.elevenLabsTts.startSession(), this.logger);
-    }
-    return new FallbackTtsSession(await this.elevenLabsTts.startSession(), gnani, this.logger);
+    const elevenLabs = () => this.elevenLabsTts.startSession();
+    if (provider === 'gnani') return gnani();
+    if (provider === 'sarvam') return new FallbackTtsSession(await this.sarvamTts.startSession(), elevenLabs, this.logger);
+    return new FallbackTtsSession(await elevenLabs(), gnani, this.logger);
   }
 
   private async pipeCallerAudioToStt(
