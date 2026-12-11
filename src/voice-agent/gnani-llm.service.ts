@@ -20,6 +20,66 @@ const DEVANAGARI_WORDS: Record<string, string> = {
   seven: 'सेवन', eight: 'एट', nine: 'नाइन',
 };
 
+// The model keeps opening with the same stock acknowledgement; drop it so the
+// reply starts with real content (only when something follows it).
+const FILLER_OPENER = /^\s*जी[,\s]*(?:बिल्कुल|समझ\s*गई|समझ\s*गयी|ज़रूर|धन्यवाद)\s*[।.,!]\s*(?=\S)/;
+
+function stripFiller(reply: string): string {
+  const out = reply.replace(FILLER_OPENER, '').trim();
+  return out.length >= 8 ? out : reply;
+}
+
+// The model doesn't reliably keep the discovery questions in order, so the next
+// step is chosen here from how many agent turns have happened and stated
+// explicitly on each turn. Steps are one question each, never skipped.
+const STEPS_WITH_NAME = [
+  'Introduce yourself briefly (you are Sneha from SpeciGo Lab) and ask if they have two minutes. Nothing else.',
+  'Ask only: "आपका कोई डायग्नोस्टिक लैब से रिलेटेड काम है क्या?" Do not mention software.',
+  'Ask only: "अच्छा, आप उसे मैनेज कैसे करते हैं?" Do not mention software.',
+  'Ask softly: "वैसे, बता सकते हैं क्या कि लैब मैनेज करने के लिए आप कोई सॉफ्टवेयर यूज़ करते हैं?"',
+];
+function nextStepHint(history: ChatMessage[]): string {
+  const hasName = history[0]?.content.includes("The contact's name is");
+  const agentTurns = history.filter((m) => m.role === 'assistant').length;
+  const idx = hasName ? agentTurns - 1 : agentTurns;
+  const steps = hasName ? STEPS_WITH_NAME : STEPS_WITH_NAME.slice(1);
+  if (idx < 0 || idx >= steps.length) return '';
+  return ' Your next message, unless the caller said it is the wrong person, they are busy, not interested, or asked a question (handle that first): ' + steps[idx];
+}
+
+// The first four exchanges are spoken verbatim, with no model call: the model
+// kept skipping ahead to "which software do you use?", and scripted lines are
+// instant and free. Anything unusual (a question, a refusal, "busy", wrong
+// person, a long answer) falls through to the model.
+const SCRIPTED_LINES = [
+  'मैं स्नेहा, स्पेसिगो लैब से बोल रही हूँ। क्या मैं आपसे दो मिनट बात कर सकती हूँ आपके लैब के बारे में?',
+  'आपका कोई डायग्नोस्टिक लैब से रिलेटेड काम है क्या?',
+  'अच्छा, आप उसे मैनेज कैसे करते हैं?',
+  'वैसे, बता सकते हैं क्या कि लैब मैनेज करने के लिए आप कोई सॉफ्टवेयर यूज़ करते हैं?',
+];
+const NOT_A_SIMPLE_ANSWER = /\?|नहीं|नही|\bno\b|\bnot\b|\bnahi\b|बिज़ी|बिजी|busy|बाद में|later|गलत|ग़लत|wrong|कौन|क्यों|kyun|kaun|क्या|kya|price|कीमत|किसने|कहाँ/i;
+
+function scriptedReply(history: ChatMessage[]): string | null {
+  const last = history[history.length - 1];
+  if (last?.role !== 'user') return null;
+  const text = last.content.trim();
+  if (NOT_A_SIMPLE_ANSWER.test(text)) return null;
+
+  const hasName = history[0]?.content.includes("The contact's name is");
+  const steps = hasName ? SCRIPTED_LINES : SCRIPTED_LINES.slice(1);
+  const agentMessages = history.filter((m) => m.role === 'assistant');
+  const idx = agentMessages.length - 1; // the opening line is always the first agent message
+  // Only while the call has followed the script so far (opening, then each
+  // scripted line in order); after any model-written reply, the model owns it.
+  const onScript = agentMessages.slice(1).every((m, i) => m.content === steps[i]);
+  if (!onScript || idx < 0 || idx >= steps.length) return null;
+
+  // The answer to "how do you manage it?" can be long; the others are short.
+  const wordLimit = idx === steps.length - 1 ? 60 : 8;
+  if (text.split(/\s+/).length > wordLimit) return null;
+  return steps[idx];
+}
+
 function toDevanagari(reply: string): string {
   // Only touch sentences that are already Hindi; pure-English replies stay as is.
   if (!/[ऀ-ॿ]/.test(reply)) return reply;
@@ -80,17 +140,22 @@ export class GnaniLlmService {
   }
 
   async reply(history: ChatMessage[]): Promise<string> {
+    if (!englishOnlyRequested(history)) {
+      const scripted = scriptedReply(history);
+      if (scripted) return scripted;
+    }
+
     // Re-state the language/length rules right next to the latest caller
     // message (on a copy, never stored in history): over a long call the model
     // drifts into mirroring the caller's language and giving long answers.
     const reminder = englishOnlyRequested(history)
       ? 'Caller wants English only: simple spoken English, max two short sentences.'
-      : 'Reply in Hindi-English mix written ENTIRELY in Devanagari (e.g. "जी, समझ गई। आप अभी कौन सा सॉफ्टवेयर यूज़ करते हैं?"), never pure English, even if the caller spoke English. Max two short sentences, one question.';
+      : 'Do not begin with जी, समझ गई. Reply in Hindi-English mix written ENTIRELY in Devanagari (e.g. "जी, समझ गई। आप अभी कौन सा सॉफ्टवेयर यूज़ करते हैं?"), never pure English, even if the caller spoke English. Max two short sentences, one question.';
     const [system, ...rest] = history;
     const messages = [system, ...rest.slice(-MAX_HISTORY_MESSAGES)].map((m) => ({ ...m }));
     const last = messages[messages.length - 1];
     if (last?.role === 'user') {
-      last.content = last.content + ' [' + reminder + ']';
+      last.content = last.content + ' [' + reminder + nextStepHint(history) + ']';
     }
 
     const response = await fetch(CHAT_COMPLETIONS_URL, {
@@ -119,7 +184,7 @@ export class GnaniLlmService {
     if (!content) {
       throw new InternalServerErrorException('Gnani LLM returned no content (check finish_reason/max_tokens)');
     }
-    const trimmed = trimToSpeakableLength(content.trim());
+    const trimmed = stripFiller(trimToSpeakableLength(content.trim()));
     return englishOnlyRequested(history) ? trimmed : toDevanagari(trimmed);
   }
 }
