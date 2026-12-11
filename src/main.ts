@@ -14,7 +14,14 @@ async function bootstrap() {
   // webhooks — long conversations' transcripts routinely exceed it.
   app.useBodyParser('json', { limit: '10mb' });
 
-  app.useStaticAssets(join(__dirname, '..', 'public'));
+  // The dashboard files change with every release. Express' default of caching
+  // them for hours (plus the CDN in front) meant users kept seeing old pages and
+  // scripts after a deploy. "no-store" is used rather than "no-cache" because
+  // Cloudflare replaces the latter with its own 4-hour browser cache TTL, but
+  // leaves no-store alone. These are small files, so re-fetching is cheap.
+  app.useStaticAssets(join(__dirname, '..', 'public'), {
+    setHeaders: (res) => res.setHeader('Cache-Control', 'no-store'),
+  });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
 
   const port = process.env.PORT ?? 3000;
