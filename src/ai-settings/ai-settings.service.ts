@@ -8,18 +8,24 @@ import { AiKey } from './ai-key.entity';
 import { AiSetting } from './ai-setting.entity';
 import { verifyProviderKey, type VerifyResult } from './provider-check';
 
-export const PROVIDER_NAMES: AiProviderName[] = ['sarvam', 'gnani', 'elevenlabs'];
+export const PROVIDER_NAMES: AiProviderName[] = ['sarvam', 'gnani', 'elevenlabs', 'elevenlabs_agent'];
 
 const ENV_KEY: Record<AiProviderName, string> = {
   sarvam: 'SARVAM_API_KEY',
   gnani: 'GNANI_API_KEY',
   elevenlabs: 'ELEVENLABS_API_KEY',
+  elevenlabs_agent: 'ELEVENLABS_API_KEY',
 };
 
 const INFO: Record<AiProviderName, { label: string; covers: string; requires: AiProviderName[] }> = {
   sarvam: { label: 'Sarvam AI', covers: 'Listening, replies and voice', requires: ['sarvam'] },
   gnani: { label: 'Gnani', covers: 'Listening, replies and voice', requires: ['gnani'] },
   elevenlabs: { label: 'ElevenLabs', covers: 'Voice only (Sarvam does the listening and replies)', requires: ['sarvam', 'elevenlabs'] },
+  elevenlabs_agent: {
+    label: 'ElevenLabs Agent',
+    covers: 'A complete agent built in ElevenLabs: it listens, replies and speaks by itself with its own prompt and voice',
+    requires: ['elevenlabs_agent'],
+  },
 };
 
 @Injectable()
@@ -55,6 +61,8 @@ export class AiSettingsService {
   }
 
   private serverKey(provider: AiProviderName): string {
+    // An ElevenLabs agent is always the one entered on the website; the server's .env account is never used for it.
+    if (provider === 'elevenlabs_agent') return '';
     return this.config.get<string>(ENV_KEY[provider]) ?? '';
   }
 
@@ -80,6 +88,8 @@ export class AiSettingsService {
           connected: Boolean(own) || Boolean(this.serverKey(provider)),
           source: own ? 'saved' : this.serverKey(provider) ? 'server' : null,
           keyHint: own?.keyHint ?? null,
+          needsAgentId: provider === 'elevenlabs_agent',
+          agentId: provider === 'elevenlabs_agent' ? (own?.extra ?? null) : null,
           verifiedAt: own?.verifiedAt ?? null,
           usable: missing.length === 0,
           missing,
@@ -88,20 +98,22 @@ export class AiSettingsService {
     };
   }
 
-  verify(provider: AiProviderName, apiKey: string): Promise<VerifyResult> {
-    return verifyProviderKey(provider, apiKey.trim());
+  verify(provider: AiProviderName, apiKey: string, extra?: string): Promise<VerifyResult> {
+    return verifyProviderKey(provider, apiKey.trim(), extra?.trim());
   }
 
   /** Tests the key with a real request, and only saves it if that works. */
-  async connect(userId: string, provider: AiProviderName, apiKey: string, makeActive: boolean) {
+  async connect(userId: string, provider: AiProviderName, apiKey: string, makeActive: boolean, extra?: string) {
     const key = apiKey.trim();
-    const result = await verifyProviderKey(provider, key);
+    const agentId = provider === 'elevenlabs_agent' ? (extra ?? '').trim() : '';
+    const result = await verifyProviderKey(provider, key, agentId);
     if (!result.ok) throw new BadRequestException(result.message);
 
     const existing = await this.keys.findOne({ where: { userId, provider } });
     const row = existing ?? this.keys.create({ userId, provider });
     row.encryptedKey = this.encrypt(key);
     row.keyHint = `…${key.slice(-4)}`;
+    row.extra = agentId || null;
     row.verifiedAt = new Date();
     await this.keys.save(row);
     this.logger.log(`User ${userId} connected ${provider}`);
@@ -140,8 +152,16 @@ export class AiSettingsService {
     const keys: AiKeys = {};
     for (const row of saved) {
       const plain = this.decrypt(row.encryptedKey);
-      if (plain && PROVIDER_NAMES.includes(row.provider as AiProviderName)) keys[row.provider as AiProviderName] = plain;
-      else this.logger.warn(`Could not decrypt the saved ${row.provider} key for user ${userId}; using the server key`);
+      if (!plain) {
+        this.logger.warn(`Could not decrypt the saved ${row.provider} key for user ${userId}; using the server key`);
+        continue;
+      }
+      if (row.provider === 'elevenlabs_agent') {
+        keys.elevenlabsAgent = plain;
+        keys.elevenlabsAgentId = row.extra ?? undefined;
+      } else if (row.provider === 'sarvam' || row.provider === 'gnani' || row.provider === 'elevenlabs') {
+        keys[row.provider] = plain;
+      }
     }
     const providers = resolveAiProviders((k) => (k === 'AI_PROVIDER' ? active : this.config.get<string>(k)));
     return { providers, keys };

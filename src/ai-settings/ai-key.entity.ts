@@ -25,6 +25,10 @@ export class AiKey {
   @Column({ type: 'varchar', length: 8 })
   keyHint: string;
 
+  // Extra, non-secret setting for the provider (the agent ID for an ElevenLabs agent).
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  extra: string | null;
+
   @Column({ type: 'datetime', nullable: true })
   verifiedAt: Date | null;
 

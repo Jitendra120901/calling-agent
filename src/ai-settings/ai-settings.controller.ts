@@ -14,6 +14,12 @@ class TestKeyDto {
   @MaxLength(400)
   @Matches(/^\S+$/, { message: 'apiKey must not contain spaces' })
   apiKey: string;
+
+  // Only for an ElevenLabs agent.
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{6,100}$/, { message: 'agentId looks wrong (letters, numbers, - and _ only)' })
+  agentId?: string;
 }
 
 class ConnectDto extends TestKeyDto {
@@ -40,13 +46,13 @@ export class AiSettingsController {
   /** Tries the key with a small real request without saving anything. */
   @Post('test')
   test(@Body() dto: TestKeyDto) {
-    return this.settings.verify(dto.provider, dto.apiKey);
+    return this.settings.verify(dto.provider, dto.apiKey, dto.agentId);
   }
 
   /** Tests the key and, if it works, saves it (and optionally switches calls to it). */
   @Post('connect')
   connect(@CurrentUser() user: RequestUser, @Body() dto: ConnectDto) {
-    return this.settings.connect(user.id, dto.provider, dto.apiKey, dto.makeActive === true);
+    return this.settings.connect(user.id, dto.provider, dto.apiKey, dto.makeActive === true, dto.agentId);
   }
 
   @Post('active')

@@ -6,11 +6,13 @@
  *   gnani       - Gnani for listening, replying and the voice
  *   elevenlabs  - ElevenLabs for the voice; Sarvam for listening and replying
  *                 (ElevenLabs has no speech recognition or chat model here)
+ *   elevenlabs_agent - the whole conversation runs inside an ElevenLabs agent
+ *                 (API key + agent ID); the three parts below do not apply
  *
  * STT_PROVIDER / LLM_PROVIDER / TTS_PROVIDER can still override one part
  * individually, but leave them unset for a clean switch.
  */
-export type AiProviderName = 'sarvam' | 'gnani' | 'elevenlabs';
+export type AiProviderName = 'sarvam' | 'gnani' | 'elevenlabs' | 'elevenlabs_agent';
 export type SttProvider = 'sarvam' | 'gnani';
 export type LlmProvider = 'sarvam' | 'gnani';
 export type TtsProvider = 'sarvam' | 'gnani' | 'elevenlabs';
@@ -28,6 +30,8 @@ const PRESETS: Record<AiProviderName, Omit<AiProviders, 'name'>> = {
   sarvam: { stt: 'sarvam', llm: 'sarvam', tts: 'sarvam' },
   gnani: { stt: 'gnani', llm: 'gnani', tts: 'gnani' },
   elevenlabs: { stt: 'sarvam', llm: 'sarvam', tts: 'elevenlabs' },
+  // Unused: an ElevenLabs agent does its own listening, replying and speaking.
+  elevenlabs_agent: { stt: 'sarvam', llm: 'sarvam', tts: 'elevenlabs' },
 };
 
 export function resolveAiProviders(get: (key: string) => string | undefined): AiProviders {
@@ -53,6 +57,8 @@ export interface AiKeys {
   sarvam?: string;
   gnani?: string;
   elevenlabs?: string;
+  elevenlabsAgent?: string;
+  elevenlabsAgentId?: string;
 }
 
 /** Everything a call needs to know about the AI it runs on. */

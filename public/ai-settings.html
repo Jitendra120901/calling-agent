@@ -72,6 +72,10 @@
 .ai-msg.bad { display: block; background: var(--danger-bg); color: var(--danger-text); }
 .ai-msg.info { display: block; background: var(--warn-bg); color: var(--warn-text); }
 .ai-note { font-size: 12px; color: var(--muted); }
+.ai-how { background: var(--bg, #f4f8fa); border-radius: 12px; padding: 10px 14px; font-size: 12.5px; color: var(--text); }
+.ai-how summary { cursor: pointer; font-weight: 600; color: var(--title); }
+.ai-how ol { margin: 8px 0 8px 18px; padding: 0; line-height: 1.6; }
+.ai-how code { background: #e6edf0; padding: 1px 6px; border-radius: 6px; font-size: 12px; }
 </style>
 
 <script src="/app.js"></script>
@@ -83,6 +87,7 @@ const PROVIDER_HELP = {
   sarvam: 'Get a key at indus.sarvam.ai/key-management.',
   gnani: 'Get a key in your Gnani dashboard under API Keys (it needs STT, TTS and LLM access).',
   elevenlabs: 'Get a key at elevenlabs.io under API Keys (allow text-to-speech).',
+  elevenlabs_agent: 'API key from elevenlabs.io > API Keys (allow Agents). Agent ID: open the agent in ElevenLabs, it starts with agent_. The account needs credits, and the agent audio must be PCM 16000 Hz.',
 };
 let state = null;
 
@@ -100,9 +105,9 @@ function render() {
         ? `<span class="ai-pill on">Connected</span>`
         : `<span class="ai-pill off">Not connected</span>`;
       const keyLine = p.source === 'saved'
-        ? `Saved key ${escapeHtml(p.keyHint || '')}`
+        ? `Saved key ${escapeHtml(p.keyHint || '')}${p.agentId ? ' · Agent ' + escapeHtml(p.agentId) : ''}`
         : p.source === 'server'
-          ? "Using the server's built-in key"
+          ? "Using the server's built-in key" + (p.agentId ? ' · Agent ' + escapeHtml(p.agentId) : '')
           : 'No key yet';
       const missing = !p.usable && p.missing.length
         ? `<div class="ai-msg info" style="display:block">Also needs a connected ${escapeHtml(p.missing.join(' and '))} key.</div>`
@@ -112,6 +117,19 @@ function render() {
         <div class="covers">${escapeHtml(p.covers)}</div>
         <div class="ai-key-line">${keyLine}</div>
         <input type="password" autocomplete="off" spellcheck="false" placeholder="Paste ${escapeHtml(p.label)} API key" data-key />
+        ${p.needsAgentId ? `<details class="ai-how" ${p.connected ? '' : 'open'}>
+          <summary>How to connect an ElevenLabs agent</summary>
+          <ol>
+            <li>Sign in to the ElevenLabs account that owns the agent (ask its owner if it is not yours).</li>
+            <li><b>API key:</b> Profile (bottom left) &rarr; <b>API Keys</b> &rarr; Create key. Give it access to <b>ElevenLabs Agents</b> (read and conversations). Copy it, it is shown once.</li>
+            <li><b>Agent ID:</b> open <b>Agents</b>, click the agent, then copy the ID starting with <code>agent_</code> (in the address bar or the agent's settings).</li>
+            <li>In the agent's settings set the audio to <b>PCM 16000 Hz</b> (input and output) and the language to the one you call in.</li>
+            <li>Make sure the account has <b>credits or minutes</b>. The agent's calls are charged to that account.</li>
+            <li>Paste both below and click <b>Test &amp; connect</b>. We check the key, find the agent and confirm it can take calls.</li>
+          </ol>
+          <div class="ai-note">The agent uses its own prompt and voice. Our script, and the instant demo lead sent to SpeciGo, do not apply; the lead is sent after the call ends.</div>
+        </details>` : ''}
+        ${p.needsAgentId ? '<input type="text" autocomplete="off" spellcheck="false" placeholder="Agent ID (starts with agent_)" data-agent />' : ''}
         <div class="ai-note">${escapeHtml(PROVIDER_HELP[p.provider])}</div>
         <label class="ai-check"><input type="checkbox" data-activate ${isActive ? '' : 'checked'} /> Use it for calls after connecting</label>
         <div class="ai-row">
@@ -153,8 +171,11 @@ document.getElementById('aiCards').addEventListener('click', async (e) => {
       const apiKey = card.querySelector('[data-key]').value.trim();
       if (!apiKey) { showMsg(card, 'bad', 'Paste the API key first.'); return; }
       const makeActive = card.querySelector('[data-activate]').checked;
+      const agentInput = card.querySelector('[data-agent]');
+      const agentId = agentInput ? agentInput.value.trim() : undefined;
+      if (agentInput && !agentId) { showMsg(card, 'bad', 'Enter the agent ID too.'); return; }
       btn.textContent = 'Testing…';
-      const res = await api('/ai-settings/connect', { method: 'POST', body: JSON.stringify({ provider, apiKey, makeActive }) });
+      const res = await api('/ai-settings/connect', { method: 'POST', body: JSON.stringify({ provider, apiKey, makeActive, agentId }) });
       state = res;
       render();
       showMsg(document.querySelector(`[data-provider="${provider}"]`), 'ok', res.message + (makeActive ? ' It is now used for calls.' : ''));

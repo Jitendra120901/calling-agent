@@ -25,7 +25,7 @@ async function readError(res: Response): Promise<{ message: string; code: string
  * providers' own fixed API addresses are ever called, never a user-supplied
  * URL, and the key is never echoed back in a message.
  */
-export async function verifyProviderKey(provider: AiProviderName, apiKey: string): Promise<VerifyResult> {
+export async function verifyProviderKey(provider: AiProviderName, apiKey: string, extra?: string): Promise<VerifyResult> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     if (provider === 'sarvam') {
@@ -64,6 +64,56 @@ export async function verifyProviderKey(provider: AiProviderName, apiKey: string
       }
       if (res.status === 401 || res.status === 403) return { ok: false, message: 'Gnani rejected this API key. Check it and try again.' };
       return { ok: false, message: `Gnani returned an error (${res.status}): ${err.message}` };
+    }
+
+    if (provider === 'elevenlabs_agent') {
+      const agentId = (extra ?? '').trim();
+      if (!agentId) return { ok: false, message: 'Enter the agent ID too (it starts with agent_).' };
+      const res = await fetch(`https://api.elevenlabs.io/v1/convai/agents/${encodeURIComponent(agentId)}`, {
+        headers: { 'xi-api-key': apiKey },
+        signal,
+      });
+      if (res.status === 404) return { ok: false, message: 'ElevenLabs could not find that agent in this account. Check the agent ID.' };
+      if (res.status === 401 || res.status === 403) {
+        const err = await readError(res);
+        return {
+          ok: false,
+          message: /permission/i.test(err.code + err.message)
+            ? 'This API key is not allowed to read agents. Create a key that includes the ElevenLabs Agents permission.'
+            : 'ElevenLabs rejected this API key. Check it and try again.',
+        };
+      }
+      if (!res.ok) return { ok: false, message: `ElevenLabs returned an error (${res.status}): ${(await readError(res)).message}` };
+
+      const agent: any = await res.json();
+      const cfg = agent?.conversation_config ?? {};
+      const input = cfg.asr?.user_input_audio_format;
+      const output = cfg.tts?.agent_output_audio_format;
+      if ((input && input !== 'pcm_16000') || (output && output !== 'pcm_16000')) {
+        return { ok: false, message: `This agent uses ${input ?? '?'} / ${output ?? '?'} audio. In ElevenLabs set the agent's input and output audio to PCM 16000 Hz, then try again.` };
+      }
+
+      // The connection address is what a call actually uses, so make sure the key can get one.
+      const signed = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`, {
+        headers: { 'xi-api-key': apiKey },
+        signal,
+      });
+      if (!signed.ok) return { ok: false, message: 'The agent was found but this key cannot start conversations with it.' };
+
+      // Best effort: a free account with no characters left cannot hold conversations.
+      let warning = '';
+      try {
+        const sub = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': apiKey }, signal });
+        if (sub.ok) {
+          const s: any = await sub.json();
+          if (s.character_limit && s.character_count >= s.character_limit * 0.99) {
+            warning = ' Warning: this ElevenLabs account has no credits left, so the agent will refuse calls until it is topped up.';
+          }
+        }
+      } catch {
+        // not available for restricted keys; fine
+      }
+      return { ok: true, message: `Connected to the agent "${agent?.name ?? agentId}".${warning}` };
     }
 
     // ElevenLabs: synthesize two characters with a built-in voice, which also proves

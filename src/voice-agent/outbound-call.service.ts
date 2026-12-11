@@ -57,6 +57,8 @@ export class OutboundCallService {
       markAnswered = resolve;
     });
     const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName, answered, hooks, ai);
+    // The result is awaited later; this just stops an early failure from becoming an unhandled rejection.
+    joinCallPromise.catch(() => undefined);
     // Give Sneha a moment to connect and warm up her STT/TTS sessions before
     // the SIP leg actually rings — otherwise she can miss the first moment
     // of audio once the callee answers.
@@ -90,10 +92,12 @@ export class OutboundCallService {
     }
 
     const result = await joinCallPromise;
+    // Closing the room is what hangs the phone line up when our side finishes first.
+    await this.roomService.deleteRoom(roomName).catch(() => undefined);
     return {
       answered: true,
       transcript: result.transcript,
-      errorMessage: null,
+      errorMessage: result.failure ?? null,
       durationSeconds: Math.round((Date.now() - startedAtMs) / 1000),
     };
   }

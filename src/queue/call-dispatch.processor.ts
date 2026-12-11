@@ -113,6 +113,15 @@ export class CallDispatchProcessor extends WorkerHost {
         return;
       }
 
+      // Answered, but the AI behind the call could not be reached (e.g. an ElevenLabs agent with no credits).
+      if (result.errorMessage) {
+        call.status = CallStatus.FAILED;
+        call.errorMessage = result.errorMessage;
+        await this.calls.save(call);
+        await this.campaigns.maybeCompleteCampaign(call.campaignId);
+        return;
+      }
+
       call.status = CallStatus.COMPLETED;
       call.callSuccessful = true;
 

@@ -15,6 +15,7 @@ import {
 import { GnaniSttService, type GnaniSttSession } from './gnani-stt.service';
 import { GnaniTtsService } from './gnani-tts.service';
 import { ElevenLabsTtsService } from './elevenlabs-tts.service';
+import { ElevenLabsAgentService } from './elevenlabs-agent.service';
 import { SarvamSttService } from './sarvam-stt.service';
 import { SarvamTtsService } from './sarvam-tts.service';
 import { resolveAiProviders, type AiKeys, type AiRuntime, type TtsProvider } from './ai-provider';
@@ -91,6 +92,8 @@ export interface TranscriptTurn {
 
 export interface JoinCallResult {
   transcript: TranscriptTurn[];
+  // Set when the AI behind the call could not be reached (the caller got no conversation).
+  failure?: string;
 }
 
 /** Provider-neutral voice: yields raw 16-bit mono 16kHz PCM per utterance. */
@@ -196,6 +199,7 @@ export class VoiceAgentService {
     private readonly elevenLabsTts: ElevenLabsTtsService,
     private readonly sarvamStt: SarvamSttService,
     private readonly sarvamTts: SarvamTtsService,
+    private readonly agentCall: ElevenLabsAgentService,
     private readonly llmService: GnaniLlmService,
   ) {}
 
@@ -214,6 +218,15 @@ export class VoiceAgentService {
     hooks: { onDemoRequested?: (transcript: TranscriptTurn[]) => void } = {},
     aiRuntime?: AiRuntime,
   ): Promise<JoinCallResult> {
+    // A complete ElevenLabs agent runs the whole conversation itself.
+    if (aiRuntime?.providers.name === 'elevenlabs_agent') {
+      const { elevenlabsAgent, elevenlabsAgentId } = aiRuntime.keys;
+      if (!elevenlabsAgent || !elevenlabsAgentId) {
+        throw new Error('The ElevenLabs agent is not set up: add its API key and agent ID in AI Settings.');
+      }
+      return this.agentCall.run(roomName, { apiKey: elevenlabsAgent, agentId: elevenlabsAgentId, contactName, answered });
+    }
+
     const token = await this.tokenService.createAgentToken(roomName, 'priya');
     const liveKitUrl = this.config.getOrThrow<string>('LIVEKIT_URL');
 

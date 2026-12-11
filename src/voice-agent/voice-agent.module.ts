@@ -10,6 +10,7 @@ import { LiveKitTokenService } from './livekit-token.service';
 import { VoiceAgentService } from './voice-agent.service';
 import { OutboundCallService } from './outbound-call.service';
 import { PostCallService } from './post-call.service';
+import { ElevenLabsAgentService } from './elevenlabs-agent.service';
 
 @Module({
   imports: [LeadsModule],
@@ -24,6 +25,7 @@ import { PostCallService } from './post-call.service';
     VoiceAgentService,
     OutboundCallService,
     PostCallService,
+    ElevenLabsAgentService,
   ],
   exports: [VoiceAgentService, OutboundCallService, PostCallService],
 })
