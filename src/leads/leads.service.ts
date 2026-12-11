@@ -9,6 +9,11 @@ export interface DemoLead {
   message: string;
 }
 
+// The contact-us API validates that email, organisation_name and message are
+// non-empty (and email well-formed). Calls don't collect an email, so a neutral
+// placeholder on a reserved domain (it can never receive mail) stands in.
+export const PLACEHOLDER_EMAIL = 'not-provided@example.com';
+
 @Injectable()
 export class LeadsService {
   private readonly logger = new Logger(LeadsService.name);
@@ -33,8 +38,8 @@ export class LeadsService {
       body: JSON.stringify({
         name: lead.name,
         phone: lead.phone,
-        email: lead.email ?? '',
-        organisation_name: lead.organisationName,
+        email: lead.email || PLACEHOLDER_EMAIL,
+        organisation_name: lead.organisationName || 'Not provided',
         message: lead.message,
       }),
     });

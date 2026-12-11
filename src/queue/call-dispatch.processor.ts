@@ -7,7 +7,8 @@ import { Call, CallStatus } from '../calls/call.entity';
 import { CampaignStatus } from '../campaigns/campaign.entity';
 import { CampaignsService } from '../campaigns/campaigns.service';
 import { OutboundCallService } from '../voice-agent/outbound-call.service';
-import { PostCallService } from '../voice-agent/post-call.service';
+import { PostCallService, type CallOutcome } from '../voice-agent/post-call.service';
+import type { TranscriptTurn } from '../voice-agent/voice-agent.service';
 import { CALL_DISPATCH_QUEUE } from './constants';
 
 // A failed SIP dial lands here as an error message, not a structured code —
@@ -71,7 +72,27 @@ export class CallDispatchProcessor extends WorkerHost {
     const roomName = `call-${call.id}`;
 
     try {
-      const result = await this.outboundCall.placeCall(call.contact.phoneNumber, roomName, call.contact.name);
+      // The lead is posted the moment the caller agrees to a demo (while the call is
+      // still going), and at most once; the end-of-call check below is a safety net.
+      let leadSent = false;
+      const sendLead = async (transcript: TranscriptTurn[], outcome?: CallOutcome | null) => {
+        if (leadSent) return;
+        leadSent = true;
+        try {
+          await this.postCall.sendDemoLead(
+            { id: call.id, phoneNumber: call.contact.phoneNumber, contactName: call.contact.name },
+            transcript,
+            outcome,
+          );
+        } catch (error) {
+          leadSent = false;
+          this.logger.error(`Could not post the demo lead for call ${call.id}: ${error instanceof Error ? error.message : error}`);
+        }
+      };
+
+      const result = await this.outboundCall.placeCall(call.contact.phoneNumber, roomName, call.contact.name, {
+        onDemoRequested: (transcript) => void sendLead(transcript),
+      });
 
       call.providerCallId = roomName;
       call.transcript = result.transcript;
@@ -107,14 +128,8 @@ export class CallDispatchProcessor extends WorkerHost {
               call_topic: value(outcome.callTopic),
             },
           };
-          if (outcome.wantsDemo) {
-            await this.postCall.notifySlack(outcome, {
-              id: call.id,
-              phoneNumber: call.contact.phoneNumber,
-              contactName: call.contact.name,
-              campaignName: call.campaign.name,
-            });
-          }
+          if (outcome.wantsDemo && !leadSent) await sendLead(result.transcript, outcome);
+          call.analysis = { ...call.analysis, lead_posted: leadSent };
         }
       } catch (error) {
         this.logger.error(`Post-call analysis failed for call ${call.id}: ${error instanceof Error ? error.message : error}`);

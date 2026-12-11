@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { LeadsService } from '../leads/leads.service';
 import type { TranscriptTurn } from './voice-agent.service';
 
 export interface CallOutcome {
@@ -32,7 +33,10 @@ Rules:
 export class PostCallService {
   private readonly logger = new Logger(PostCallService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly leads: LeadsService,
+  ) {}
 
   async analyze(transcript: TranscriptTurn[]): Promise<CallOutcome | null> {
     const apiKey = this.config.get<string>('SARVAM_API_KEY');
@@ -79,57 +83,38 @@ export class PostCallService {
     }
   }
 
-  /** Posts a demo request to the sales Slack channel (incoming webhook). Returns whether it was sent. */
-  async notifySlack(outcome: CallOutcome, call: { id: string; phoneNumber: string; contactName?: string | null; campaignName?: string | null }): Promise<boolean> {
-    const webhook = this.config.get<string>('SLACK_WEBHOOK_URL');
-    if (!webhook) {
-      this.logger.warn('SLACK_WEBHOOK_URL is not set; demo request was not sent to Slack');
-      return false;
-    }
+  /**
+   * Posts a demo request to SpeciGo's contact-us API (which notifies the sales
+   * team). Only the number being called, a name and a lab name are sent; the
+   * name/lab come from the conversation when the caller mentioned them, else
+   * from the contact record / "Not provided". Throws if the API rejects it.
+   */
+  async sendDemoLead(
+    call: { id: string; phoneNumber: string; contactName?: string | null },
+    transcript: TranscriptTurn[],
+    knownOutcome?: CallOutcome | null,
+  ): Promise<CallOutcome | null> {
+    const outcome = knownOutcome ?? (await this.analyze(transcript));
+    const digits = (outcome?.callbackPhone || call.phoneNumber).replace(/\D/g, '');
+    const phone = digits.length > 10 ? digits.slice(-10) : digits;
 
-    const field = (label: string, value: string) => ({ type: 'mrkdwn', text: `*${label}*\n${value || '_not provided_'}` });
-    const phone = outcome.callbackPhone || call.phoneNumber;
     const link = this.config.get<string>('PUBLIC_APP_URL');
-    const blocks: unknown[] = [
-      { type: 'header', text: { type: 'plain_text', text: 'New demo request from the AI sales call' } },
-      {
-        type: 'section',
-        fields: [
-          field('Name', outcome.customerName || call.contactName || ''),
-          field('Phone', phone),
-          field('Lab', outcome.labName),
-          field('City / area', outcome.area),
-          field('Using today', outcome.currentSoftware),
-          field('Email', outcome.customerEmail ? outcome.customerEmail : '⚠️ not captured, please ask on the callback'),
-        ],
-      },
-      ...(outcome.summary ? [{ type: 'section', text: { type: 'mrkdwn', text: `*Summary*\n${outcome.summary}` } }] : []),
-      {
-        type: 'context',
-        elements: [
-          {
-            type: 'mrkdwn',
-            text: `${call.campaignName ? `Campaign: ${call.campaignName} · ` : ''}${link ? `<${link}/calls.html|Open the conversation>` : 'Call ' + call.id}`,
-          },
-        ],
-      },
-    ];
+    const message = [
+      'Lead generated via SpeciGo AI outbound sales call: the customer agreed to a demo during the call.',
+      outcome?.currentSoftware ? `Currently using: ${outcome.currentSoftware}` : null,
+      outcome?.area ? `Area: ${outcome.area}` : null,
+      outcome?.summary ? `Call summary: ${outcome.summary}` : null,
+      link ? `Conversation: ${link}/calls.html` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
 
-    try {
-      const response = await fetch(webhook, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: `New demo request: ${outcome.customerName || call.contactName || phone} (${phone})`,
-          blocks,
-        }),
-      });
-      if (!response.ok) throw new Error(`Slack returned ${response.status}: ${(await response.text()).slice(0, 120)}`);
-      this.logger.log(`Demo request sent to Slack for ${outcome.customerName || phone}`);
-      return true;
-    } catch (error) {
-      this.logger.error(`Failed to post to Slack: ${error instanceof Error ? error.message : error}`);
-      return false;
-    }
+    await this.leads.submitDemoRequest({
+      name: outcome?.customerName || call.contactName || 'Unknown caller',
+      phone,
+      organisationName: outcome?.labName || 'Not provided',
+      message,
+    });
+    return outcome;
   }
 }

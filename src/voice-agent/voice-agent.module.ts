@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { LeadsModule } from '../leads/leads.module';
 import { GnaniSttService } from './gnani-stt.service';
 import { GnaniTtsService } from './gnani-tts.service';
 import { ElevenLabsTtsService } from './elevenlabs-tts.service';
@@ -11,6 +12,7 @@ import { OutboundCallService } from './outbound-call.service';
 import { PostCallService } from './post-call.service';
 
 @Module({
+  imports: [LeadsModule],
   providers: [
     GnaniSttService,
     GnaniTtsService,

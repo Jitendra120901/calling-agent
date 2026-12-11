@@ -72,6 +72,11 @@ const NOT_A_SIMPLE_ANSWER = /\?|नहीं|नही|\bno\b|\bnot\b|\bnahi\b|�
 // Appended to an agent line the caller talked over (see VoiceAgentService.handleTurn).
 const INTERRUPT_MARKER = / \[customer interrupted here\]$/;
 
+// A clear refusal ends the call politely instead of being pitched at again.
+const NOT_INTERESTED =
+  /interest\s*नहीं|इंटरेस्ट\s*नहीं|not\s+interested|no\s+interest|don'?t\s+call|do\s+not\s+call|कॉल\s*मत|फोन\s*मत|फ़ोन\s*मत|मत\s*करिए|मत\s*करो|नहीं\s*चाहिए/i;
+const NOT_INTERESTED_REPLY = 'ठीक है, कोई बात नहीं। आपका समय देने के लिए धन्यवाद, आपका दिन शुभ रहे। [[END]]';
+
 function scriptedReply(history: ChatMessage[]): string | null {
   const last = history[history.length - 1];
   if (last?.role !== 'user') return null;
@@ -157,6 +162,10 @@ export class GnaniLlmService {
   }
 
   async reply(history: ChatMessage[]): Promise<string> {
+    const lastUser = history[history.length - 1];
+    if (lastUser?.role === 'user' && !englishOnlyRequested(history) && NOT_INTERESTED.test(lastUser.content)) {
+      return NOT_INTERESTED_REPLY;
+    }
     if (!englishOnlyRequested(history)) {
       const scripted = scriptedReply(history);
       if (scripted) return scripted;

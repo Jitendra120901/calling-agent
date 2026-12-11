@@ -40,7 +40,12 @@ export class OutboundCallService {
     await this.roomService.deleteRoom(roomName).catch(() => {});
   }
 
-  async placeCall(toNumber: string, roomName: string, contactName?: string | null): Promise<OutboundCallResult> {
+  async placeCall(
+    toNumber: string,
+    roomName: string,
+    contactName?: string | null,
+    hooks?: { onDemoRequested?: (transcript: TranscriptTurn[]) => void },
+  ): Promise<OutboundCallResult> {
     const trunkId = this.config.getOrThrow<string>('PLIVO_OUTBOUND_TRUNK_ID');
     const fromNumber = this.config.getOrThrow<string>('PLIVO_FROM_NUMBER');
     const startedAtMs = Date.now();
@@ -49,7 +54,7 @@ export class OutboundCallService {
     const answered = new Promise<void>((resolve) => {
       markAnswered = resolve;
     });
-    const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName, answered);
+    const joinCallPromise = this.voiceAgent.joinCall(roomName, 'hi-IN', undefined, contactName, answered, hooks);
     // Give Sneha a moment to connect and warm up her STT/TTS sessions before
     // the SIP leg actually rings — otherwise she can miss the first moment
     // of audio once the callee answers.

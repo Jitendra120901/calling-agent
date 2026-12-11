@@ -163,6 +163,9 @@ interface CallState {
   // Consecutive LLM failures — one is retried politely, a second ends the call.
   llmFailures: number;
   endCall: () => void;
+  // The caller agreed to a demo: fires once, while the call is still going.
+  demoSent: boolean;
+  onDemo: (() => void) | null;
   // A nod ("haan") heard while she was talking; answered afterwards only if her line ended in a question.
   deferredAck: string;
   replayAck: (text: string) => void;
@@ -205,6 +208,7 @@ export class VoiceAgentService {
     contactName?: string | null,
     // Resolves when the callee picks up; Sneha only speaks and listens after that.
     answered: Promise<void> = Promise.resolve(),
+    hooks: { onDemoRequested?: (transcript: TranscriptTurn[]) => void } = {},
   ): Promise<JoinCallResult> {
     const token = await this.tokenService.createAgentToken(roomName, 'priya');
     const liveKitUrl = this.config.getOrThrow<string>('LIVEKIT_URL');
@@ -228,6 +232,8 @@ export class VoiceAgentService {
       answered: false,
       llmFailures: 0,
       endCall: () => {},
+      demoSent: false,
+      onDemo: null,
       deferredAck: '',
       replayAck: () => {},
       lastVoiceAt: 0,
@@ -283,6 +289,7 @@ export class VoiceAgentService {
       }, TURN_DELAY_MS);
     });
     ttsSession = await this.openTts(voice);
+    state.onDemo = hooks.onDemoRequested ? () => hooks.onDemoRequested!([...transcript]) : null;
     state.replayAck = (text: string) => {
       this.logger.log(`Heard "${text}" (nod given while she was finishing a question)`);
       state.version += 1;
@@ -453,10 +460,16 @@ export class VoiceAgentService {
 
     // The model marks its closing line with [[END]]; the caller saying goodbye also ends the call.
     const wantsToEnd = reply.includes('[[END]]') || CALLER_LEAVING.test(userText);
-    reply = reply.replace(/\s*\[\[END\]\]\s*/g, ' ').trim();
+    const demoAgreed = reply.includes('[[LEAD]]');
+    reply = reply.replace(/\s*\[\[(END|LEAD)\]\]\s*/g, ' ').trim();
 
     history.push({ role: 'assistant', content: reply });
     recordTurn('agent', reply);
+    if (demoAgreed && !state.demoSent) {
+      state.demoSent = true;
+      this.logger.log('Caller agreed to a demo — sending the lead now');
+      state.onDemo?.();
+    }
     this.logger.log(`Sneha: ${reply} (LLM ${Date.now() - turnStartedAt}ms)`);
     await this.speak(reply, state, ttsSession, audioSource, languageCode);
     if (wantsToEnd) {
