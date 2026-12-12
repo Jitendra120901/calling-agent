@@ -1,13 +1,14 @@
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { resolveAiProviders, type AiRuntime } from './ai-provider';
+import { CALL_RULES } from './call-rules';
 import { PRIYA_SYSTEM_PROMPT } from './priya-prompt';
 
 // English words the model sometimes leaves in Latin letters inside a Hindi
 // sentence. The voice stalls ~300-600ms at each script switch, so these are
 // rewritten in Devanagari as a safety net (the prompt asks for it too).
 const DEVANAGARI_WORDS: Record<string, string> = {
-  sneha: 'स्नेहा', specigo: 'स्पेसिगो', lims: 'एल आई एम एस', nabl: 'एन ए बी एल',
+  neha: 'नेहा', pathology: 'पैथोलॉजी', analyzer: 'एनालाइज़र', analyzers: 'एनालाइज़र्स', integration: 'इंटीग्रेशन', integrations: 'इंटीग्रेशंस', cost: 'कॉस्ट', hundred: 'हंड्रेड', specigo: 'स्पेसिगो', lims: 'एल आई एम एस', nabl: 'एन ए बी एल',
   software: 'सॉफ्टवेयर', softwares: 'सॉफ्टवेयर', lab: 'लैब', labs: 'लैब्स', laboratory: 'लैबोरेटरी',
   report: 'रिपोर्ट', reports: 'रिपोर्ट्स', demo: 'डेमो', excel: 'एक्सेल', whatsapp: 'व्हाट्सएप',
   email: 'ईमेल', mail: 'मेल', use: 'यूज़', using: 'यूज़िंग', system: 'सिस्टम', data: 'डेटा',
@@ -40,33 +41,13 @@ function stripFiller(reply: string, turn: number): string {
   return out.length >= 6 ? out : reply;
 }
 
-// The model doesn't reliably keep the discovery questions in order, so the next
-// step is chosen here from how many agent turns have happened and stated
-// explicitly on each turn. Steps are one question each, never skipped.
-const STEPS_WITH_NAME = [
-  'Introduce yourself briefly (you are Sneha from SpeciGo Lab) and ask if they have two minutes. Nothing else.',
-  'Ask only: "आपका कोई डायग्नोस्टिक लैब से रिलेटेड काम है क्या?" Do not mention software.',
-  'Ask only: "अच्छा, आप उसे मैनेज कैसे करते हैं?" Do not mention software.',
-  'Ask softly: "वैसे, बता सकते हैं क्या कि लैब मैनेज करने के लिए आप कोई सॉफ्टवेयर यूज़ करते हैं?"',
-];
-function nextStepHint(history: ChatMessage[]): string {
-  const hasName = history[0]?.content.includes("The contact's name is");
-  const agentTurns = history.filter((m) => m.role === 'assistant').length;
-  const idx = hasName ? agentTurns - 1 : agentTurns;
-  const steps = hasName ? STEPS_WITH_NAME : STEPS_WITH_NAME.slice(1);
-  if (idx < 0 || idx >= steps.length) return '';
-  return ' Your next message, unless the caller said it is the wrong person, they are busy, not interested, or asked a question (handle that first): ' + steps[idx];
-}
-
-// The first four exchanges are spoken verbatim, with no model call: the model
-// kept skipping ahead to "which software do you use?", and scripted lines are
-// instant and free. Anything unusual (a question, a refusal, "busy", wrong
-// person, a long answer) falls through to the model.
+// The introduction after the caller confirms who they are is spoken verbatim, with
+// no model call: it is fixed by the persona ("mention your name and that you are
+// calling from SpeciGo Pathology Software"), instant and free. Everything after it
+// (qualification, callback) is the model following priya-prompt.ts, and anything
+// unusual (a question, a refusal, "busy", wrong person) also goes to the model.
 const SCRIPTED_LINES = [
-  'मैं स्नेहा, स्पेसिगो लैब से बोल रही हूँ। क्या मैं आपसे दो मिनट बात कर सकती हूँ आपके लैब के बारे में?',
-  'आपका कोई डायग्नोस्टिक लैब से रिलेटेड काम है क्या?',
-  'अच्छा, आप उसे मैनेज कैसे करते हैं?',
-  'वैसे, बता सकते हैं क्या कि लैब मैनेज करने के लिए आप कोई सॉफ्टवेयर यूज़ करते हैं?',
+  'मैं नेहा, स्पेसिगो पैथोलॉजी सॉफ्टवेयर से बोल रही हूँ। क्या अभी आपके पास दो मिनट हैं?',
 ];
 const NOT_A_SIMPLE_ANSWER = /\?|नहीं|नही|\bno\b|\bnot\b|\bnahi\b|बिज़ी|बिजी|busy|बाद में|later|गलत|ग़लत|wrong|कौन|क्यों|kyun|kaun|क्या|kya|price|कीमत|किसने|कहाँ/i;
 
@@ -159,7 +140,7 @@ export class GnaniLlmService {
     const context = name
       ? header + `The contact's name is ${name}. Your first line, already spoken, asked whether you are speaking with ${name} ji.`
       : header + "You do not know the contact's name; do not ask for it up front and do not invent one.";
-    return [{ role: 'system', content: PRIYA_SYSTEM_PROMPT + context }];
+    return [{ role: 'system', content: `${PRIYA_SYSTEM_PROMPT}\n\n${CALL_RULES}${context}` }];
   }
 
   async reply(history: ChatMessage[], runtime?: AiRuntime): Promise<string> {
@@ -182,7 +163,7 @@ export class GnaniLlmService {
     const messages = [system, ...rest.slice(-MAX_HISTORY_MESSAGES)].map((m) => ({ ...m }));
     const last = messages[messages.length - 1];
     if (last?.role === 'user') {
-      last.content = last.content + ' [' + reminder + nextStepHint(history) + ']';
+      last.content = last.content + ' [' + reminder + ']';
     }
 
     const llmProvider = runtime?.providers.llm ?? resolveAiProviders((k) => this.config.get<string>(k)).llm;
@@ -198,7 +179,7 @@ export class GnaniLlmService {
         model: useSarvam ? (this.config.get<string>('SARVAM_LLM_MODEL') ?? 'sarvam-105b-conversations') : 'evon-v3.5',
         messages,
         temperature: 0.6,
-        max_tokens: 140,
+        max_tokens: 220,
         // Thinking tokens otherwise eat into max_tokens and can leave
         // content empty with finish_reason "length" — not wanted for a
         // live voice agent that needs a reply every turn.

@@ -33,7 +33,7 @@ const DEFAULT_VOICE = 'Lakshmidevi';
 // before replying — people pause mid-thought, and answering the first half
 // of a sentence feels like being talked over.
 const TURN_DELAY_MS = 300;
-// Energy-based "caller is talking over Sneha" detector (16-bit PCM RMS).
+// Energy-based "caller is talking over Neha" detector (16-bit PCM RMS).
 // Phone-line noise sits well below this; normal speech well above.
 const LOUD_RMS_THRESHOLD = 700;
 const LOUD_FRAMES_TO_INTERRUPT = 8; // 8 x 32ms frames ≈ 250ms of sustained speech
@@ -52,10 +52,10 @@ function buildOpeningLine(contactName?: string | null): string {
     .join(' ');
   return name
     ? `Namaste, kya meri baat ${name} ji se ho rahi hai?`
-    : 'Namaste, main Sneha bol rahi hoon, SpeciGo Lab se. Kya main aapse do minute baat kar sakti hoon aapke lab ke baare mein?';
+    : 'Namaste, main Neha bol rahi hoon, SpeciGo Pathology Software se. Kya abhi aapke paas do minute hain?';
 }
 
-// Short "I'm listening" sounds ("haan", "ji", "ok", "hmm"). Said while Sneha is
+// Short "I'm listening" sounds ("haan", "ji", "ok", "hmm"). Said while Neha is
 // talking they are nods, not interruptions: cutting her off for each one made
 // her stop mid-sentence and then restart her point after answering the nod.
 const BACKCHANNEL_WORDS = new Set([
@@ -72,6 +72,10 @@ function isBackchannel(text: string): boolean {
     .filter(Boolean);
   return words.length > 0 && words.length <= 3 && words.every((w) => BACKCHANNEL_WORDS.has(w));
 }
+
+// A clear refusal: the polite goodbye is hung up on right after.
+const NOT_INTERESTED_TEXT =
+  /interest\s*नहीं|इंटरेस्ट\s*नहीं|not\s+interested|no\s+interest|don'?t\s+call|do\s+not\s+call|कॉल\s*मत|फोन\s*मत|फ़ोन\s*मत|मत\s*करिए|मत\s*करो/i;
 
 // The caller is leaving ("bye", "रख रहा हूँ"): answer politely, then hang up.
 const CALLER_LEAVING = /\bbye\b|goodbye|अलविदा|रख\s*(रहा|रही)\s*हूँ|रखता\s*हूँ|रखती\s*हूँ/i;
@@ -148,9 +152,9 @@ type RecordTurn = (role: 'agent' | 'user', message: string) => void;
 
 /** Mutable per-call conversation state shared by the audio/STT/turn handlers. */
 interface CallState {
-  // True from when Sneha starts speaking until her audio has actually played out.
+  // True from when Neha starts speaking until her audio has actually played out.
   speaking: boolean;
-  // Set when the caller talks over Sneha; makes speak() stop and drain.
+  // Set when the caller talks over Neha; makes speak() stop and drain.
   interrupted: boolean;
   // The previous reply was cut off — the LLM should know the caller didn't hear all of it.
   lastReplyInterrupted: boolean;
@@ -180,12 +184,12 @@ interface CallState {
 }
 
 /**
- * Joins a LiveKit room as "Sneha" and runs the conversation loop for the
- * call's lifetime: caller audio -> Gnani STT -> Gnani LLM (Sneha persona) ->
- * Gnani TTS -> published back into the room as Sneha's voice.
+ * Joins a LiveKit room as "Neha" and runs the conversation loop for the
+ * call's lifetime: caller audio -> Gnani STT -> Gnani LLM (Neha persona) ->
+ * Gnani TTS -> published back into the room as Neha's voice.
  *
  * Turn-taking: replies wait TURN_DELAY_MS for the caller to finish, drop if
- * the caller keeps talking, and Sneha stops mid-sentence when interrupted.
+ * the caller keeps talking, and Neha stops mid-sentence when interrupted.
  */
 @Injectable()
 export class VoiceAgentService {
@@ -213,7 +217,7 @@ export class VoiceAgentService {
     languageCode = 'hi-IN',
     voice = DEFAULT_VOICE,
     contactName?: string | null,
-    // Resolves when the callee picks up; Sneha only speaks and listens after that.
+    // Resolves when the callee picks up; Neha only speaks and listens after that.
     answered: Promise<void> = Promise.resolve(),
     hooks: { onDemoRequested?: (transcript: TranscriptTurn[]) => void } = {},
     aiRuntime?: AiRuntime,
@@ -275,7 +279,7 @@ export class VoiceAgentService {
       if (!state.speaking || state.interrupted || state.opening) return;
       state.interrupted = true;
       audioSource.clearQueue();
-      this.logger.log('Caller interrupted Sneha — stopping playback');
+      this.logger.log('Caller interrupted Neha — stopping playback');
     };
 
     const { providers, keys } = state.ai;
@@ -326,7 +330,7 @@ export class VoiceAgentService {
     });
 
     // A LiveKit room doesn't close itself just because the SIP participant
-    // (the caller) hangs up — other participants (Sneha) stay connected
+    // (the caller) hangs up — other participants (Neha) stay connected
     // until the room is explicitly closed or an idle-room timeout elsewhere
     // eventually kicks in. Without this, joinCall() never resolves after a
     // real call ends, leaving the Call row stuck on DISPATCHING/COMPLETED
@@ -346,13 +350,13 @@ export class VoiceAgentService {
       localTrack,
       new TrackPublishOptions({ source: TrackSource.SOURCE_MICROPHONE }),
     );
-    this.logger.log(`Sneha joined room "${roomName}"`);
+    this.logger.log(`Neha joined room "${roomName}"`);
     state.endCall = () => {
       room.disconnect().catch((err) => this.logger.error(`Room disconnect failed: ${err.message}`));
     };
 
     // The caller's audio track appears as soon as the dial tone starts, not when
-    // they answer — so opening on track subscription made Sneha greet an empty,
+    // they answer — so opening on track subscription made Neha greet an empty,
     // ringing line. Open only once the call is really answered.
     void answered.then(() => {
       state.answered = true;
@@ -417,7 +421,7 @@ export class VoiceAgentService {
   ): Promise<void> {
     history.push({ role: 'assistant', content: line });
     recordTurn('agent', line);
-    this.logger.log(`Sneha (opening): ${line}`);
+    this.logger.log(`Neha (opening): ${line}`);
     state.opening = true;
     try {
       await this.speak(line, state, ttsSession, audioSource, languageCode);
@@ -478,8 +482,15 @@ export class VoiceAgentService {
     }
 
     // The model marks its closing line with [[END]]; the caller saying goodbye also ends the call.
-    const wantsToEnd = reply.includes('[[END]]') || CALLER_LEAVING.test(userText);
-    const demoAgreed = reply.includes('[[LEAD]]');
+    // Markers are only honoured at the right moment: a premature one (the model rushing ahead)
+    // must not post a lead to the sales team or hang up on the caller.
+    const prevAgentLine = [...history].reverse().find((m) => m.role === 'assistant')?.content ?? '';
+    const justAskedTime = /किस\s*समय|कब\s*(कॉल|बात)|कौन\s*सा\s*समय/.test(prevAgentLine);
+    const justAskedAnythingElse = /और\s*जानकारी|कुछ\s*और/.test(prevAgentLine);
+    const leadMarker = reply.includes('[[LEAD]]') && justAskedTime;
+    const wantsToEnd =
+      (reply.includes('[[END]]') && (justAskedAnythingElse || NOT_INTERESTED_TEXT.test(userText))) || CALLER_LEAVING.test(userText);
+    const demoAgreed = leadMarker;
     reply = reply
       .replace(/\s*\[\[(END|LEAD)\]\]\s*/g, ' ')
       .replace(/\s+([।.?!,])/g, '$1') // no stray space before punctuation where a marker sat
@@ -492,7 +503,7 @@ export class VoiceAgentService {
       this.logger.log('Caller agreed to a demo — sending the lead now');
       state.onDemo?.();
     }
-    this.logger.log(`Sneha: ${reply} (LLM ${Date.now() - turnStartedAt}ms)`);
+    this.logger.log(`Neha: ${reply} (LLM ${Date.now() - turnStartedAt}ms)`);
     await this.speak(reply, state, ttsSession, audioSource, languageCode);
     if (wantsToEnd) {
       // Let the last word land before hanging up.
@@ -507,7 +518,7 @@ export class VoiceAgentService {
    * which Gnani requires before the next request) if the caller interrupts,
    * and only reports done once the audio has actually finished playing out —
    * captureFrame() returns well before that, which would otherwise make the
-   * barge-in detector think Sneha had gone quiet while she was still talking.
+   * barge-in detector think Neha had gone quiet while she was still talking.
    */
   private async speak(
     text: string,
