@@ -51,18 +51,18 @@
       </div>
 
       <div class="panel" style="animation-delay:.06s">
-        <div class="panel-head"><h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>Bulk Import (CSV)</h2></div>
+        <div class="panel-head"><h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>Bulk Import (CSV or Excel)</h2></div>
         <form id="importForm">
           <label class="dropzone" for="importFile" id="dropzone">
             <div class="dropzone-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0 4 4m-4-4-4 4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
             </div>
             <div class="dropzone-text" id="dropzoneText">
-              <strong>Click to browse</strong> or drag and drop a CSV file
+              <strong>Click to browse</strong> or drag and drop a CSV or Excel file
             </div>
-            <div class="hint" style="margin-top:4px">CSV headers: <code>name,phone_number</code>. Existing numbers get their name updated.</div>
+            <div class="hint" style="margin-top:4px">CSV or Excel (.xlsx) with a name and a phone column (<code>name</code>, <code>phone_number</code>; "Decision-maker Name" and "Phone" also work). Existing numbers get their name updated.</div>
           </label>
-          <input id="importFile" type="file" accept=".csv" required hidden />
+          <input id="importFile" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required hidden />
           <div class="dropzone-actions">
             <button type="submit" disabled id="uploadBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0 4 4m-4-4-4 4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>Upload</button>
           </div>
@@ -216,7 +216,7 @@ const uploadBtn = document.getElementById('uploadBtn');
 
 function setSelectedFile(file) {
   if (!file) {
-    dropzoneText.innerHTML = '<strong>Click to browse</strong> or drag and drop a CSV file';
+    dropzoneText.innerHTML = '<strong>Click to browse</strong> or drag and drop a CSV or Excel file';
     uploadBtn.disabled = true;
     return;
   }

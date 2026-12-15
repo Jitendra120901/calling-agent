@@ -37,9 +37,9 @@ export class ContactsController {
   @UseInterceptors(FileInterceptor('file'))
   async import(@CurrentUser() user: RequestUser, @UploadedFile() file?: Express.Multer.File) {
     if (!file) {
-      throw new BadRequestException('Upload a CSV file as multipart field "file"');
+      throw new BadRequestException('Upload a CSV or Excel (.xlsx) file as multipart field "file"');
     }
-    return this.contacts.importCsv(user.id, file.buffer);
+    return this.contacts.importFile(user.id, file.buffer, file.originalname);
   }
 
   @Post('opt-out')

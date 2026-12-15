@@ -19,7 +19,7 @@ export interface CallOutcome {
 const EXTRACTION_PROMPT = `You read the transcript of a sales phone call (agent "agent" = Neha from SpeciGo, a lab management software; "user" = the lab owner) and return ONLY a JSON object, no other text, with exactly these keys:
 {"wants_demo": boolean, "customer_name": string, "lab_name": string, "area": string, "current_software": string, "customer_email": string, "callback_phone": string, "call_topic": string, "preferred_callback_time": string, "summary": string}
 Rules:
-- wants_demo is true only if the user clearly agreed to a demo or asked for the team to contact them. Polite nods, "haan" to unrelated questions, or silence are NOT agreement.
+- wants_demo is true if the user agreed to a demo, asked for a callback, or agreed that the sales team may contact/call them (a callback request counts, even if the word "demo" was never said). Polite nods, "haan" to unrelated questions, or silence are NOT agreement.
 - Use only what the USER said. Never invent a value; use "" when not stated.
 - customer_email: spoken emails are written as the user said them, e.g. "jack seven zero four at gmail dot com" -> "jack704@gmail.com". Return "" if it is incomplete or unclear.
 - callback_phone: digits only if the user gave a different number to call back, else "".

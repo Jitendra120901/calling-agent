@@ -141,9 +141,10 @@ export class CallDispatchProcessor extends WorkerHost {
               customer_email: value(outcome.customerEmail),
               callback_phone: value(outcome.callbackPhone),
               call_topic: value(outcome.callTopic),
+              callback_time: value(outcome.callbackTime),
             },
           };
-          if (outcome.wantsDemo && !leadSent) await sendLead(result.transcript, outcome);
+          if ((outcome.wantsDemo || outcome.callbackTime) && !leadSent) await sendLead(result.transcript, outcome);
           call.analysis = { ...call.analysis, lead_posted: leadSent };
         }
       } catch (error) {
